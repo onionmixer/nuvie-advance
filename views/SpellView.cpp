@@ -882,6 +882,11 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
     Event *ev = Game::get_game()->get_event();
+    // [U6 orig] plan 125: 0x164EC.. - an arrow writes B6D9 whatever it does then (Wind Change's last direction)
+    static const uint8 u6_arrow[8] = { 6, 2, 0, 4, 1, 3, 7, 5 }; // WEST_KEY..SOUTH_WEST_KEY
+    const ActionKeyType u6_key = keybinder->GetActionKeyType(a);
+    if(u6_classic() && u6_key <= SOUTH_WEST_KEY && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+        ev->u6_b6d9 = u6_arrow[u6_key];
     if(u6_classic() && ev->u6_cursor_active() && ev->is_looking_at_spellbook()
        && Game::get_game()->get_view_manager()->get_current_view() == this
        && u6_look_key(key))

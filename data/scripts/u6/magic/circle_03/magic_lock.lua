@@ -34,6 +34,7 @@ elseif obj.obj_n == 0x62 then
 	print("\nNo effect\n")
 	if not obj.on_map then u6_redraw_1df45() end -- [U6 orig] plan 109 §513 2b-3: 0x3224C's tail, the No effect too
 else
+  _G.g_u6_spell_result = 2 -- [U6 orig] plan 125: 0x230CA -> 0x23192
   magic_no_effect()
 end
 

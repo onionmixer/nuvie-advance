@@ -805,6 +805,9 @@ friend class Magic; // FIXME
  void u6_eye_show();
  void u6_eye_move(sint8 d);
  bool u6_eye_focus_key(int ch);
+ sint8 u6_key_direction(const SDL_Keysym &key);
+ bool u6_peer_read = false; // plan 125: the Peer spell waits for its key
+ bool u6_peer_key(const SDL_Keysym &key, char ascii);
  void u6_eye_enter();
  void u6_eye_panel(uint16 code);
  void u6_open_inv_panel(InventoryView *iv, int slot);

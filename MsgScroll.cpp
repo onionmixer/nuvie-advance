@@ -1502,28 +1502,46 @@ bool MsgScroll::input_buf_add_char(char c)
 
 void MsgScroll::u6_line_mark()
 {
- u6_input_line = msg_buf.empty() || !holding_buffer.empty() ? NULL : msg_buf.back();
- u6_input_col = u6_input_line ? u6_input_line->length() : 0;
+ const U6Mark mark = u6_mark();
+ u6_input_line = mark.line;
+ u6_input_col = mark.col;
+}
+
+MsgScroll::U6Mark MsgScroll::u6_mark()
+{
+ U6Mark mark;
+ mark.line = msg_buf.empty() || !holding_buffer.empty() ? NULL : msg_buf.back();
+ mark.col = mark.line ? mark.line->length() : 0;
+ mark.filled = mark.line ? u6_line_filled : 0;
+ return mark;
 }
 
 /* [U6 orig] plan 123: the typed text off the scroll, back to the cell where the line input began. By that cell, not by the number of
  * keys: a full line adds an empty one for the cursor, and a space at a line's start is not drawn */
 void MsgScroll::u6_line_erase()
 {
- if(game_type != NUVIE_GAME_U6 || !Game::get_game()->is_orig_style() || u6_input_line == NULL
-    || std::find(msg_buf.begin(), msg_buf.end(), u6_input_line) == msg_buf.end())
-   return;
- while(msg_buf.back() != u6_input_line)
+ U6Mark mark; mark.line = u6_input_line; mark.col = u6_input_col; mark.filled = 0;
+ u6_erase_to(mark);
+}
+
+/* false: not there any more (nothing done) */
+bool MsgScroll::u6_erase_to(const U6Mark &mark)
+{
+ if(game_type != NUVIE_GAME_U6 || !Game::get_game()->is_orig_style() || mark.line == NULL
+    || std::find(msg_buf.begin(), msg_buf.end(), mark.line) == msg_buf.end())
+   return false;
+ while(msg_buf.back() != mark.line)
    {
     delete msg_buf.back();
     msg_buf.pop_back();
    }
- while(u6_input_line->length() > u6_input_col && !u6_input_line->text.empty())
-   u6_input_line->remove_char();
+ while(mark.line->length() > mark.col && !mark.line->text.empty())
+   mark.line->remove_char();
  if(display_pos > 0 && msg_buf.size() < (uint32)display_pos + scroll_height)
    display_pos = msg_buf.size() > scroll_height ? msg_buf.size() - scroll_height : 0;
- u6_line_filled = 0;
+ u6_line_filled = mark.filled; // (still the empty line after a full one)
  scroll_updated = true;
+ return true;
 }
 
 /* [U6 orig] plan 123: 0x174CF to the row and column the question ended at (the crystal ball's 0x350B6, the quantity's 0x30B3D): what is

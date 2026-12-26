@@ -20,5 +20,6 @@ if tile_get_flag(obj.tile_num, 3, 3) == true then
   
 	magic_success()
 else
+	_G.g_u6_spell_result = 2 -- [U6 orig] plan 125: 0x2260A -> 0x22951
 	magic_no_effect()
 end

@@ -1631,10 +1631,16 @@ bool TileFadeAnim::update()
 {
 	for(int i=0;i<pixels_per_update && pixel_count < TILE_DATA_SIZE;)
 	{
-		uint16 x = NUVIE_RAND()%TILE_WIDTH,
-		       y = NUVIE_RAND()%TILE_HEIGHT;
-
-		uint8 idx = y * TILE_WIDTH + x;
+		const bool u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+		uint8 idx;
+		if(u6)
+			idx = output_random.next(TILE_DATA_SIZE - 1); // (each pixel once in 256 draws)
+		else
+		{
+			uint16 x = NUVIE_RAND()%TILE_WIDTH,
+			       y = NUVIE_RAND()%TILE_HEIGHT;
+			idx = y * TILE_WIDTH + x;
+		}
 
 		if(mask[idx] == 0)
 		{

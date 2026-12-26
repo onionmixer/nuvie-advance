@@ -329,6 +329,9 @@ static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
 static int nscript_u6_object_damage(lua_State *L);
 static int nscript_u6_object_flash(lua_State *L);
+static int nscript_u6_square_flash(lua_State *L);
+static int nscript_u6_quake(lua_State *L);
+static int nscript_u6_wing(lua_State *L);
 static int nscript_u6_test_window_click(lua_State *L);
 static int nscript_u6_test_crate_select(lua_State *L);
 static int nscript_objlist_read1(lua_State *L);
@@ -1058,6 +1061,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_object_damage");
    lua_pushcfunction(L, nscript_u6_object_flash);
    lua_setglobal(L, "u6_object_flash");
+   lua_pushcfunction(L, nscript_u6_square_flash);
+   lua_setglobal(L, "u6_square_flash");
+   lua_pushcfunction(L, nscript_u6_quake);
+   lua_setglobal(L, "u6_quake");
+   lua_pushcfunction(L, nscript_u6_wing);
+   lua_setglobal(L, "u6_wing");
    lua_pushcfunction(L, nscript_u6_test_window_click);
    lua_setglobal(L, "u6_test_window_click");
    if(getenv("U6_SELFTEST"))
@@ -3372,14 +3381,14 @@ static int nscript_u6_spell_untrap(lua_State *L)
    return 1;
 }
 
-/* u6_spell_effects(mode, what): a spell's explicit 0x18F86 (mode 0), 0x18F86 + 0x12C6C (1) or ds:2A48 = 1 and both (2)
+/* u6_spell_effects(mode, what): a spell's explicit 0x18F86 (mode 0), 0x18F86 + 0x12C6C (1) or ds:2A48 = 1 and both (2), 2A48 = 1, 0x1CB82 and 0x12C6C (4)
  * through the shadow model (plan 109i-42 §179, U6ObjListBridge::spell_effects): false when refused (the caller stops) */
 static int nscript_u6_spell_effects(lua_State *L)
 {
    if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) { lua_pushboolean(L, true); return 1; }
    int mode = (int)luaL_checkinteger(L, 1);
    const char *what = luaL_optstring(L, 2, "spell");
-   if(mode < 0 || mode > 2) return luaL_error(L, "u6_spell_effects: mode 0..2");
+   if(mode < 0 || (mode > 2 && mode != 4)) return luaL_error(L, "u6_spell_effects: mode 0..2, 4");
    lua_pushboolean(L, U6ObjListBridge::get()->spell_effects(mode, what));
    return 1;
 }
@@ -7258,6 +7267,35 @@ static int nscript_u6_object_flash(lua_State *L)
 	return 1;
 }
 
+// [U6 orig] plan 125: u6_square_flash(x, y): 0x2C20F on a record just deleted (Dispel Field 0x229EB) - its X / Y are still there; false: refused
+static int nscript_u6_square_flash(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+	lua_pushboolean(L, U6Actor::u6_flash((int)luaL_checkinteger(L, 1), (int)luaL_checkinteger(L, 2)));
+	return 1;
+}
+
+// [U6 orig] plan 125: u6_quake(magnitude, count): Tremor's 0x3914D (U6ObjListBridge::spell_quake); nil: no shadow model, false: refused
+static int nscript_u6_quake(lua_State *L)
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6 || !b->active()) return 0;
+	lua_pushboolean(L, b->spell_quake((uint16)luaL_checkinteger(L, 1), (uint16)luaL_checkinteger(L, 2)));
+	return 1;
+}
+
+/* [U6 orig] plan 125: u6_wing(step, x, y): Wing Strike's flying thing 0x2502C (U6ObjListBridge::wing): 0 made, 1..10 one square on, 11 gone.
+ * 1: over the target's column, 0: not, false: refused; nil: no shadow model */
+static int nscript_u6_wing(lua_State *L)
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	const int step = (int)luaL_checkinteger(L, 1);
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6 || (step != 11 && !b->active())) return 0;
+	const int over = b->wing(step, (int)luaL_optinteger(L, 2, 0), (int)luaL_optinteger(L, 3, 0));
+	if(over < 0) lua_pushboolean(L, false); else lua_pushinteger(L, over);
+	return 1;
+}
+
 // [U6 orig] 0x2C2E5: production Lua object-hit bridge (plan 109d).
 static int nscript_u6_object_damage(lua_State *L)
 {
@@ -10142,7 +10180,7 @@ static int nscript_peer_effect(lua_State *L)
 
 	 Game::get_game()->get_player()->get_location(&x,&y,&z);
 
-	AsyncEffect *e = new AsyncEffect(new PeerEffect((x-x%8)-18,(y-y%8)-18,z));
+	AsyncEffect *e = new AsyncEffect(new PeerEffect((x-x%8)-18,(y-y%8)-18,z, NULL, Game::get_game()->get_game_type() == NUVIE_GAME_U6));
 		e->run(EFFECT_PROCESS_GUI_INPUT);
 		// [U6 orig] plan 109 §513 2b-3: the spell's 0x3282F(0) (0x257D8) - no gem, then 04C0 0x92 -> 0x1DF45
 		Game::get_game()->get_view_manager()->u6_redraw_1df45();

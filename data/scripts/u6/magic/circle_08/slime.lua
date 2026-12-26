@@ -54,3 +54,5 @@ end
 -- [U6 orig] call it; the converted slimes keep frame 0 until a later 0x1A081. With the shadow list the model takes the new
 -- [U6 orig] words (the bridge's payload sync, outside a vehicle sequence's update)
 if u6_shadow_active() then u6_sync_words() end
+-- [U6 orig] plan 125: 0x2349C..0x234A7 - ds:2A48 = 1, 0x18F86, 0x12C6C (the spell routine's tail 0x259D6 comes after)
+if u6_spell_effects(2, "slime") == false then return false end

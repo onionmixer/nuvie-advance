@@ -635,6 +635,12 @@ public:
     void eye_make(uint16 x, uint16 y, uint8 z);
     void eye_move(uint16 x, uint16 y);
     void eye_unmake();
+    Obj *spell_thing(int type, int frame, uint16 x, uint16 y, uint8 z, int &rec); // a spell's own thing: 0x1A80C(1, frame, type, x / y / z, 0)
+    void left_thing(Obj *o, int type, uint16 x, uint16 y, uint8 z);               // the list stopped: it out of nuvie's map
+    int wing_rec[2] = { -1, -1 };           // plan 125: Wing Strike's two squares
+    Obj *wing_obj[2] = { NULL, NULL };      // (only compared with rec_obj)
+    uint16 wing_x[2] = { 0, 0 }, wing_y = 0; uint8 wing_z = 0; int wing_dir = 0; unsigned wing_gen = 0;
+    int wing(int step, int tx, int ty);
     void rest_end() { rest_owner = false; rest_fire_rec = -1; }
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
@@ -885,6 +891,7 @@ public:
     int spell_vanish(Obj *o);                                    // 109i-42 §177: 0x225D6's 0x1AC65 with its spill - 1 deleted, -1 inactive / stopped
     bool flight_effects(const char *what);               // §513 F1: a drawn 37CBD flight's in-flight effects (U6DirtyRect::flight)
     bool spell_effects(int mode, const char *what);      // 109i-42 §179: 0x18F86 (mode 0), + 0x12C6C (1), 2A48 = 1 first (2)
+    bool spell_quake(uint16 magnitude, uint16 count);    // plan 125: Tremor's 0x3914D
     bool bell(); // [U6 orig] plan 120: 0x32A1D without its sound: the bell tile's sixteen frames, 0x12C6C
     // 109i-42 §186: 0x213E1's 0x19D00 / 0x19D59 walk of a book - the direct children's quality bytes and "is a 0x3A" in
     // chain order (the model's; nuvie's list matches it since plan 109 §513 R2b-2c-5 S1a); false: inactive, or the book / a child unbound

@@ -272,32 +272,86 @@ bool Magic::start_new_spell()
   return false;
 }
 
+sint16 Magic::u6_typed_spell()
+{
+  /* [U6 orig] plan 109i-42 §188: the Cast prompt's Enter (0x16855-0x16896) ORs 1 << (letter - 'A') of the typed letters;
+   * 0x15F18 takes the first spell 0..0x7F of the list's bitmap (ds:EB9A) whose letters (ds:0AF0) give the same mask -
+   * any order, a letter twice the same; none -> "\nThat spell is not in thy spellbook!\n"; then "\n" (ds:05B4) either way,
+   * and none ends in 0x259E6's "nothing\n". nuvie compared the invocation in order over all 256 spells. */
+  uint32 mask = 0;
+  for(uint8 i = 0; i < cast_buffer_len; i++)
+	mask |= (uint32)1 << (cast_buffer_str[i] - SDLK_a);
+  uint16 bits[8];
+  Magic::u6_spell_bits(spellbook_obj, spellbook2_obj, bits, false);
+  for(int i = 0; i < 8; i++)
+	if(Game::get_game()->has_unlimited_casting())
+		bits[i] = 0x3FF;
+  sint16 found = -1;
+  for(int s = 0; s < 0x80 && found < 0; s++)
+  {
+	if(!u6_spell_bit(bits, (uint8)s) || spell[s] == NULL)
+		continue;
+	uint32 m = 0;
+	for(const char *c = spell[s]->invocation; *c; c++)
+		m |= (uint32)1 << (*c - 'a');
+	if(m == mask)
+		found = s;
+  }
+  if(getenv("U6_OBJLIST_TRACE"))
+	fprintf(stderr, "U6OBJLIST typed cast: '%s' mask %x spell %d\n", cast_buffer_str, mask, found);
+  return found;
+}
+
 bool Magic::cast(uint16 *resolved_spell)
 {
  U6ObjListBridge::get()->code_run(U6RefCode::H_CAST); // plan 112t
   if(magic_script != NULL)
     return false;
   
-  Game::get_game()->get_view_manager()->close_spell_mode();
+  // [U6 orig] plan 125: what Enter finds is settled while the list is still there; "nothing" (0x25A7F-0x25A98: 04C0 = EBAB,
+  // 033A + 1) leaves the redraw 0x13A67 to the next read, as Esc does (Event::cancelAction)
+  ViewManager *u6vm = Game::get_game()->get_view_manager();
+  const bool u6typed = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && cast_buffer_len != 0;
+  // [U6 orig] plan 109i-42 §190: 0x259E6 with B6AF / B6B1 set by a map press (0x15747): [bp-8] = EBB3, the cursor's spell
+  // (no typed search, no EBB6 search, no "nothing"), [bp-4] = 1 - 0x25B91-0x25C13 (both books' writes) skipped
+  SpellView *u6sv = u6vm->get_spell_view();
+  const bool u6classic = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && u6sv && u6sv->u6_classic_view();
+  const bool u6map = u6classic && u6sv->u6_take_map_cast();
+  const sint16 row_spell = u6classic && !u6map ? u6sv->u6_take_row_spell() : -1;
+  const bool u6_route_row = row_spell >= 0;
+  const bool u6list = u6classic && !u6map && !u6_route_row && !u6typed; // the list's Enter
+  const bool u6keep = u6list && u6sv->u6_take_row_keep(); // W6-1a-2a: a returned key's EBB6[B6B3] writes no pick word
+  cast_buffer_str[cast_buffer_len]='\0';
+  sint16 u6found = -1;
+  if(u6typed && !u6map && !u6_route_row)
+	  u6found = u6_typed_spell();
+  else if(u6list)
+	  u6found = u6sv->u6_enter(); // [U6 orig] plan 109i-42 §187: the search 0x16F8A; a miss ends Cast at 0x25A7F
+  if(((u6typed && !u6map && !u6_route_row) || u6list) && u6found < 0)
+  {
+	  event->u6_cast_0492 = 1; // [U6 orig] PB-4b-5b: 15F18.c 37 / the list's Enter (16399.c 444-445)
+	  if(u6typed)
+	  {
+		  event->u6_set_pick(-1, -1); // [U6 orig] §220o: the typed Enter writes B6AF / B6B1 = -1, found (0x16949) or not (0x1695F)
+		  event->scroll->display_string("\nThat spell is not in thy spellbook!\n\n");
+	  }
+	  event->scroll->display_string("nothing\n");
+	  u6vm->u6_ebab_later = u6vm->u6_cast_list;
+	  u6vm->close_spell_mode();
+	  u6vm->u6_ebab_later = false;
+	  u6vm->u6_cast_ebab = NULL;
+	  return false;
+  }
+  u6vm->close_spell_mode();
   // [U6 orig] plan 109 §513 W6-1a-2a: a Cast that runs no spell (any return below without a script) has only the first
   // restore - EBAB is dropped then, so no later script restores it
   struct U6EbabEnd { ScriptThread **ms; ~U6EbabEnd() { if(*ms == NULL) Game::get_game()->get_view_manager()->u6_cast_ebab = NULL; } } u6_ebab_end = { &magic_script };
 
-
-  cast_buffer_str[cast_buffer_len]='\0';
   DEBUG(0,LEVEL_DEBUGGING,"Trying to cast '%s'\n",cast_buffer_str);
   /* decode the invocation */
   // FIXME? original allows random order of syllables, do we want that?
   // easy enough to sort invocations, but would somewhat limit custom spells  
   uint16 index;
-  const bool u6typed = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && cast_buffer_len != 0;
-  // [U6 orig] plan 109i-42 §190: 0x259E6 with B6AF / B6B1 set by a map press (0x15747): [bp-8] = EBB3, the cursor's spell
-  // (no typed search, no EBB6 search, no "nothing"), [bp-4] = 1 - 0x25B91-0x25C13 (both books' writes) skipped
-  SpellView *u6sv = Game::get_game()->get_view_manager()->get_spell_view();
-  const bool u6classic = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && u6sv && u6sv->u6_classic_view();
-  const bool u6map = u6classic && u6sv->u6_take_map_cast();
-  const sint16 row_spell = u6classic && !u6map ? u6sv->u6_take_row_spell() : -1;
-  const bool u6_route_row = row_spell >= 0;
 
   if(u6map)
   {
@@ -318,41 +372,11 @@ bool Magic::cast(uint16 *resolved_spell)
   {
 	  event->u6_cast_0492 = 1; // [U6 orig] PB-4b-5b: 15F18.c 37 (the typed Enter with letters; without: 16399.c 183 - the list branch below)
 	  event->u6_set_pick(-1, -1); // [U6 orig] §220o: the typed Enter writes B6AF / B6B1 = -1, found (0x16949) or not (0x1695F)
-	  /* [U6 orig] plan 109i-42 §188: the Cast prompt's Enter (0x16855-0x16896) ORs 1 << (letter - 'A') of the typed letters;
-	   * 0x15F18 takes the first spell 0..0x7F of the list's bitmap (ds:EB9A) whose letters (ds:0AF0) give the same mask -
-	   * any order, a letter twice the same; none -> "\nThat spell is not in thy spellbook!\n"; then "\n" (ds:05B4) either way,
-	   * and none ends in 0x259E6's "nothing\n". nuvie compared the invocation in order over all 256 spells. */
-	  uint32 mask = 0;
-	  for(uint8 i = 0; i < cast_buffer_len; i++)
-		  mask |= (uint32)1 << (cast_buffer_str[i] - SDLK_a);
-	  uint16 bits[8];
-	  Magic::u6_spell_bits(spellbook_obj, spellbook2_obj, bits, false);
-	  for(int i = 0; i < 8; i++)
-		  if(Game::get_game()->has_unlimited_casting())
-			  bits[i] = 0x3FF;
-	  sint16 found = -1;
-	  for(int s = 0; s < 0x80 && found < 0; s++)
-	  {
-		  if(!u6_spell_bit(bits, (uint8)s) || spell[s] == NULL)
-			  continue;
-		  uint32 m = 0;
-		  for(const char *c = spell[s]->invocation; *c; c++)
-			  m |= (uint32)1 << (*c - 'a');
-		  if(m == mask)
-			  found = s;
-	  }
-	  if(getenv("U6_OBJLIST_TRACE"))
-		  fprintf(stderr, "U6OBJLIST typed cast: '%s' mask %x spell %d\n", cast_buffer_str, mask, found);
-	  if(found < 0)
-		  event->scroll->display_string("\nThat spell is not in thy spellbook!\n");
-	  event->scroll->display_string("\n");
-	  if(found >= 0)
-	  {
-		  // 0x168E2-0x1694C: q into both books, 0x213E1, 0x21833, q looked for in EBB6 (the classic list; SpellViewGump: q)
-		  SpellView *sv = Game::get_game()->get_view_manager()->get_spell_view();
-		  if(sv && sv->u6_classic_view())
-			  found = sv->u6_enter(found);
-	  }
+	  sint16 found = u6found;
+	  event->scroll->display_string("\n"); // [U6 orig] ds:05B4
+	  // 0x168E2-0x1694C: q into both books, 0x213E1, 0x21833, q looked for in EBB6 (the classic list; SpellViewGump: q)
+	  if(u6classic)
+		  found = u6sv->u6_enter(found);
 	  if(found < 0)
 	  {
 		  event->scroll->display_string("nothing\n");
@@ -374,21 +398,13 @@ bool Magic::cast(uint16 *resolved_spell)
   }
   else
   {
-	  SpellView *sv = Game::get_game()->get_view_manager()->get_spell_view();
-	  sint16 view_spell = sv->get_selected_spell();
-	  // [U6 orig] plan 109i-42 §187: keyboard Enter's search (0x16F8A); a miss ends Cast at 0x25A7F.
-	  if(sv->u6_classic_view())
+	  sint16 view_spell = Game::get_game()->get_view_manager()->get_spell_view()->get_selected_spell();
+	  if(u6list)
 	  {
-	    const bool u6keep = sv->u6_take_row_keep(); // W6-1a-2a: a returned key's EBB6[B6B3] writes no pick word
 	    event->u6_cast_0492 = 1; // [U6 orig] PB-4b-5b: the list's Enter (16399.c 444-445)
-	    view_spell = sv->u6_enter();
-	    if(view_spell >= 0 && !u6keep) // [U6 orig] §220o: the list's Enter (0x1702C) writes B6AF / B6B1 = -1
+	    view_spell = u6found;
+	    if(!u6keep) // [U6 orig] §220o: the list's Enter (0x1702C) writes B6AF / B6B1 = -1
 	      event->u6_set_pick(-1, -1);
-	    if(view_spell < 0)
-	    {
-	      event->scroll->display_string("nothing\n");
-	      return false;
-	    }
 	  }
 	  if(view_spell < 256 && view_spell != -1)
 		  index = (uint16)view_spell;
@@ -930,6 +946,8 @@ void Magic::u6_cast_end()
   ViewManager *vm = Game::get_game()->get_view_manager();
   if(vm->u6_cast_ebab == NULL)
     return;
+  if(U6ObjListBridge::get()->take_033a()) // [U6 orig] plan 125: 0x25CDE + 1, 0x13A67 takes it all (Help's 0x18B26)
+    vm->u6_set_033a();
   vm->u6_restore_ebab();
   vm->u6_cast_ebab = NULL;
 }
@@ -1020,6 +1038,7 @@ uint16 Magic::callback(uint16 msg, CallBack *caller, void *data)
             {
                 if(cast_buffer_len<4)
                 { 
+                	cast_mark[cast_buffer_len] = event->scroll->u6_mark();
                 	cast_buffer_str[cast_buffer_len++]=sym;
                 	event->scroll->display_string(u6_syllable(sym - SDLK_a));
                 	return 1; // handled the event
@@ -1031,7 +1050,10 @@ uint16 Magic::callback(uint16 msg, CallBack *caller, void *data)
                 if(cast_buffer_len>0)
                 { 
                   	cast_buffer_len--; // back up a syllable FIXME, doesn't handle automatically inserted newlines, so we need to keep track more. (THAT SHOULD BE DONE BY MSGSCROLL)
+                    // [U6 orig] plan 125: 0x16399 keeps the cell each syllable began at and goes back to it (a wrapped one too)
                     size_t len=u6_syllable(cast_buffer_str[cast_buffer_len]-SDLK_a).length();
+                    if(event->scroll->u6_erase_to(cast_mark[cast_buffer_len]))
+                    	len = 0;
                 	while(len--) event->scroll->remove_char();
                     	event->scroll->Display(true);
                 	return 1; // handled the event

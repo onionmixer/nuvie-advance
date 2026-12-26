@@ -15,6 +15,7 @@ if exp ~= 0 then
 end
 actor_yell_for_help(receiver, actor, 1)
 actor_wound_msg(actor)
+_G.g_u6_spell_result = 0xff -- [U6 orig] plan 125: 0x226CE -> 0x226BE, wherever 0x220F8 ends
 
 local i,j
 

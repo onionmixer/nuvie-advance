@@ -8,6 +8,7 @@ if actor.visible == true and actor_can_turn_invisible(actor.obj_n) == true then
 	actor.visible = false
 	magic_success()
 else
+	_G.g_u6_spell_result = 2 -- [U6 orig] plan 125: 0x2274A / 0x22758 -> 0x22951
 	magic_no_effect()
 end
 

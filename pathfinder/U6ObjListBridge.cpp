@@ -19047,19 +19047,91 @@ void U6ObjListBridge::eye_make(uint16 x, uint16 y, uint8 z)
 {
     eye_rec = -1; eye_obj = NULL;
     if(!shadow) return;
+    eye_obj = spell_thing(0x34, 0, x, y, z, eye_rec);
+    if(eye_obj) { eye_x = x; eye_y = y; eye_z = z; }
+}
+
+Obj *U6ObjListBridge::spell_thing(int type, int frame, uint16 x, uint16 y, uint8 z, int &rec)
+{
+    rec = -1;
     sync_payload();
-    if(!shadow) return;
-    if(m->obj_free_n == 0) { stop("wizard eye: no free record (0x1A80C's -1 is moved and deleted)"); return; }
+    if(!shadow) return NULL;
+    if(m->obj_free_n == 0) { stop("a spell's own thing: no free record (0x1A80C's -1 is moved and deleted)"); return NULL; }
     const int r = m->obj_free;
-    if(r < 0x100) { stop("wizard eye: its record is an actor's"); return; }
+    if(r < 0x100) { stop("a spell's own thing: its record is an actor's"); return NULL; }
     Obj *o = new Obj();
-    o->obj_n = 0x34; o->x = x; o->y = y; o->z = z; o->qty = 1; o->quality = 0; o->status = OBJ_STATUS_TEMPORARY;
+    o->obj_n = type; o->frame_n = frame; o->x = x; o->y = y; o->z = z; o->qty = 1; o->quality = 0; o->status = OBJ_STATUS_TEMPORARY;
     txn_begin(U6OL_CLEANUP);
     Game::get_game()->get_obj_manager()->add_obj(o, OBJ_ADD_TOP);
-    mirror_create_on_map(o, z, y, x, 1, 0, 0x34);
+    mirror_create_on_map(o, z, y, x, 1, 0, type | frame << 10);
     txn_end();
-    eye_rec = r; eye_obj = o; eye_x = x; eye_y = y; eye_z = z;
-    if(shadow && rec_obj[r] != o) stop("wizard eye: it got another record");
+    rec = r;
+    if(shadow && rec_obj[r] != o) stop("a spell's own thing: it got another record");
+    return o;
+}
+
+void U6ObjListBridge::left_thing(Obj *o, int type, uint16 x, uint16 y, uint8 z)
+{
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    U6LList *l = om->get_obj_list(x, y, z);
+    for(U6Link *k = l ? l->start() : NULL; k; k = k->next)
+        if((Obj *)k->data == o && o->obj_n == type)
+        {
+            if(o->status & OBJ_STATUS_TEMPORARY) om->temp_obj_list_remove(o);
+            om->unlink_from_engine(o, false);
+            delete_obj(o);
+            return;
+        }
+}
+
+/* [U6 orig] plan 125: Wing Strike 0x2502C on one target at (tx, ty), its record's: two things 0x19B, one above the other (the upper on ty - 1), are made
+ * five squares from the centre on the farther side (the left when tx is nearer the right: ds:0EF2 +1 / -1, frames ds:0EF4 / 0EF6), and move ten times by
+ * a square, frame bit 0 turned before each (step 1..10: the caller runs 0x18F86, 0x12C6C after 0..10 and the hit at the target's column); 11: 0x1AC65 on
+ * both. The centre is read anew each time, as there. 1: over the target's column, 0: not, -1: refused */
+int U6ObjListBridge::wing(int step, int tx, int ty)
+{
+    static const int dir[2] = { 1, -1 }, upper[2] = { 26, 38 }, lower[2] = { 34, 30 };
+    if(step == 0)
+    {
+        for(int i = 0; i < 2; i++) { wing_rec[i] = -1; wing_obj[i] = NULL; }
+        if(!shadow) return -1;
+        if(cmd_on || !txns.empty()) { hook_unsupported("wing strike: inside an open command/transaction"); effects_note_refused(); return -1; }
+        uint16 cx, cy; Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+        const int side = tx - (cx - 5) > cx + 5 - tx ? 0 : 1, x = cx - 5 * dir[side], z = m->level;
+        // the position's three bytes as 0x25139..0x25144 build them: an x below 0 runs into y's bits
+        const int b1 = ((x >> 8) & 0xFF) | ((ty << 2) & 0xFF), px = (x & 0xFF) | (b1 & 3) << 8;
+        if((x & 0xFFFF) > 0x3FF || (z != 0 && px > 0xFF) || ty < 1) { stop("wing strike: its first square is off the map"); return -1; }
+        wing_dir = dir[side]; wing_gen = model_generation; wing_y = ty; wing_x[0] = wing_x[1] = x; wing_z = z;
+        for(int i = 0; i < 2; i++)
+            if(!shadow || !(wing_obj[i] = spell_thing(0x19B, i ? lower[side] : upper[side], x, ty - 1 + i, z, wing_rec[i]))) return -1;
+        return shadow ? 0 : -1;
+    }
+    Game::get_game()->get_event()->wait();
+    bool live = shadow && wing_gen == model_generation;
+    for(int i = 0; live && i < 2; i++)
+        live = wing_rec[i] >= 0 && wing_obj[i] && rec_obj[wing_rec[i]] == wing_obj[i] && (m->objw[wing_rec[i]] & 0x3FF) == 0x19B;
+    if(!live && shadow && wing_gen == model_generation && wing_obj[0] && wing_obj[1]) stop("wing strike: its record is another thing now");
+    if(step >= 11)
+    {
+        for(int i = 0; i < 2; i++)
+        {
+            if(live && shadow) omon_unmake(wing_rec[i]);
+            else if(wing_obj[i] && wing_gen == model_generation) left_thing(wing_obj[i], 0x19B, wing_x[i], wing_y - 1 + i, wing_z);
+            wing_rec[i] = -1; wing_obj[i] = NULL;
+        }
+        return live && shadow ? 0 : -1;
+    }
+    if(!live) return -1;
+    uint16 cx, cy; Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+    const int x = cx - (5 - step) * wing_dir;
+    for(int i = 0; i < 2; i++) omon_word(wing_rec[i], m->objw[wing_rec[i]] ^ 0x400);
+    for(int i = 0; i < 2; i++)
+    {
+        const bool moved = omon_move(wing_rec[i], x, wing_y - 1 + i);
+        wing_x[i] = wing_obj[i]->x; wing_z = wing_obj[i]->z; // (where the engine has it now, for the cleanup after a refusal)
+        if(!moved) return -1;
+    }
+    return x == tx ? 1 : 0;
 }
 
 void U6ObjListBridge::eye_move(uint16 x, uint16 y)
@@ -19075,19 +19147,7 @@ void U6ObjListBridge::eye_unmake()
     if(shadow && eye_live()) omon_unmake(eye_rec);
     else if(shadow && eye_rec >= 0) stop("wizard eye: its record is another thing now");
     else if(!shadow && eye_obj)
-    {   // (the list stopped under the eye: nuvie's object is still where it was last put, unless its block went)
-        ObjManager *om = Game::get_game()->get_obj_manager();
-        U6LList *l = om->get_obj_list(eye_x, eye_y, eye_z);
-        for(U6Link *k = l ? l->start() : NULL; k; k = k->next)
-            if((Obj *)k->data == eye_obj && eye_obj->obj_n == 0x34)
-            {
-                Obj *o = eye_obj;
-                if(o->status & OBJ_STATUS_TEMPORARY) om->temp_obj_list_remove(o);
-                om->unlink_from_engine(o, false);
-                delete_obj(o);
-                break;
-            }
-    }
+        left_thing(eye_obj, 0x34, eye_x, eye_y, eye_z); // (the list stopped under the eye: nuvie's object is still where it was last put, unless its block went)
     eye_rec = -1; eye_obj = NULL;
 }
 
@@ -21696,12 +21756,40 @@ bool U6ObjListBridge::spell_effects(int mode, const char *what)
             Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
             ~Phase() { --depth; b->effect_end(); }
         } phase(this,effects_phase_depth);
-        if(mode == 2) effect_exchange(1);
+        if(mode == 2 || mode == 4) effect_exchange(1);
+        if(mode == 4) view_pass();                         // plan 125: Help's end 0x18B05-0x18B1C (the sound between draws nothing)
         EffectsHost host(this,true);
-        ok = (mode == 3 || host.redraw()) && (mode == 0 || U6Effects::dispatch(host)) && host.alive(); // (3, plan 119: 0x12C6C alone)
+        ok = (mode >= 3 || host.redraw()) && (mode == 0 || U6Effects::dispatch(host)) && host.alive(); // (3, plan 119: 0x12C6C alone)
     }
     if(!ok) effects_note_refused();
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST spell effects %s mode %d end %s\n",what,mode,ok ? "ok" : "refused");
+    return ok;
+}
+
+/* [U6 orig] plan 125: Tremor's 0x3914D(magnitude, count): the shaken pictures with their two draws and the sound 8 each, 0x12C6C. No wait in the
+ * original between them but the sound's; here nuvie's own frame time. false: refused */
+bool U6ObjListBridge::spell_quake(uint16 magnitude, uint16 count)
+{
+    if(!shadow) return true;
+    if(cmd_on || !txns.empty())
+        { hook_unsupported("quake 0x3914D: inside an open command/transaction"); effects_note_refused(); return false; }
+    struct Shown : EffectsHost
+    {
+        explicit Shown(U6ObjListBridge *b) : EffectsHost(b,true) {}
+        bool pixel(uint16 a,uint16 c,uint16 d,uint16 e,uint16 y,uint16 x)
+            { const bool ok=EffectsHost::pixel(a,c,d,e,y,x); Game::get_game()->get_event()->wait(); return ok; }
+    };
+    bool ok;
+    {
+        struct Phase {
+            U6ObjListBridge *b; unsigned &depth;
+            Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+            ~Phase() { --depth; b->effect_end(); }
+        } phase(this,effects_phase_depth);
+        Shown host(this);
+        ok=code_run(U6RefCode::H_QUAKE) && U6Effects::shake(host,magnitude,count) && host.alive();
+    }
+    if(!ok) effects_note_refused();
     return ok;
 }
 

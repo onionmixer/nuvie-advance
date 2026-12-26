@@ -19,4 +19,5 @@ elseif obj.obj_n == 0x62 and obj.frame_n == 3 then --magically locked chest
 	return;
 end
 
+_G.g_u6_spell_result = 2 -- [U6 orig] plan 125: 0x23119 / 0x2312D -> 0x23192
 magic_no_effect()

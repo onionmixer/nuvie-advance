@@ -10,8 +10,9 @@ if is_god_mode_enabled() and actor.in_party then
 end
 print("\n")
 
-hit_anim(actor.x, actor.y)
+if Actor.u6_hit(actor, true) == false then return false end -- [U6 orig] plan 125: 0x2C20F(a)
 actor.paralyzed = true
 print(Actor.u6_name(actor).." is paralyzed.\n") -- [U6 orig] 0x2270B: 0x1D15C's name (plan 109i-42 §157)
+magic_success() -- [U6 orig] plan 125: EBB2 stays 0 -> 0x22A62
 -- [U6 orig] no hand-over: 0x2A8DA does it at the next update (plan 109i-41a-1b-2)
 

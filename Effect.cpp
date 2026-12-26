@@ -2456,14 +2456,15 @@ uint16 TextInputEffect::callback(uint16 msg, CallBack *caller, void *data)
 }
 
 
-PeerEffect::PeerEffect(uint16 x, uint16 y, uint8 z, Obj *callback_obj)
+PeerEffect::PeerEffect(uint16 x, uint16 y, uint8 z, Obj *callback_obj, bool no_prompt)
                      : map_window(game->get_map_window()), overlay(0),
                        gem(callback_obj), area(x, y, z), tile_trans(0),
-                       map_pitch(0)
+                       map_pitch(0), quiet(no_prompt)
 {
     uint8 lvl=0;
     map_window->get_level(&lvl);
     map_pitch = (lvl==0) ? 1024 : 256;
+    game->get_event()->u6_peer_read = quiet;
 
     init_effect();
 }
@@ -2606,8 +2607,18 @@ void PeerEffect::u6_peer()
     }
 }
 
+PeerEffect::~PeerEffect()
+{
+    if(quiet) game->get_event()->u6_peer_read = false;
+}
+
 void PeerEffect::delete_self()
 {
+    if(quiet)
+    {
+        game->get_event()->u6_peer_read = false;
+        map_window->set_show_cursor(false);
+    }
     map_window->set_overlay(NULL);
     // [U6 orig] plan 123: 0x39C20 - 0x18F86 after the key, before the caller goes on
     if(game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active() && !U6ObjListBridge::get()->effect_render(true)
@@ -2615,7 +2626,7 @@ void PeerEffect::delete_self()
         fprintf(stderr, "U6OBJLIST peer: the 0x18F86 at the end was not run\n");
     if(gem)
         game->get_usecode()->message_obj(gem, MESG_EFFECT_COMPLETE, this);
-    else // FIXME: I don't want prompt display here, so it's also in UseCode,
+    else if(!quiet) // FIXME: I don't want prompt display here, so it's also in UseCode,
          // but it has to be here if no object was set. (until we have another
          // way to tell caller effect is complete, and return to player)
     {

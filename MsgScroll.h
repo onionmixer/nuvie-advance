@@ -189,6 +189,9 @@ private:
 
 
  public:
+ struct U6Mark { MsgLine *line; uint32 col; int filled; }; // plan 125: a cell of the scroll (the line only compared)
+ U6Mark u6_mark();
+ bool u6_erase_to(const U6Mark &mark);
  // [U6 orig] plan 109i-39: ds:049D, shared by every scroll - a printed number (printf %d %u %o %x, the '#' substitution)
  // sets it to (value != 1); the '/' (049D == 0) and '\\' (!= 0) sections of a name follow it; 1 at start
  static bool u6_plural;

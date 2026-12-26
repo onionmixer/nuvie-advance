@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include "Event.h"
 #include "CallBack.h"
+#include "MsgScroll.h"
 
 #define REAGENT_U6_MANDRAKE_ROOT 0x01
 #define REAGENT_U6_NIGHTSHADE    0x02
@@ -82,6 +83,7 @@ class Magic : public CallBack {
     Spell *spell[256]; // spell list;
     char cast_buffer_str[26]; // buffer for spell syllables typed.
     uint8 cast_buffer_len; // how many characters typed in the spell buffer.
+    MsgScroll::U6Mark cast_mark[4]; // plan 125: where each syllable began on the scroll
     Event *event;
     //Actor *target_actor;
     Obj *target_object;
@@ -118,6 +120,7 @@ class Magic : public CallBack {
     void clear_cast_buffer() { cast_buffer_str[0] = '\0'; cast_buffer_len = 0; }
     bool start_new_spell();
     Obj *book_equipped();
+    sint16 u6_typed_spell(); // plan 125: the book's spell of the typed letters, -1: none
     bool cast(uint16 *resolved_spell = NULL);
     bool cast_spell_directly(uint8 spell_num);
     bool u6_action_refused() const { return u6_refused; }

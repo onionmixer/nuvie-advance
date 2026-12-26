@@ -731,6 +731,7 @@ class PeerEffect : public PauseEffect
     MapCoord area; // area to display (top-left corner)
     uint8 tile_trans; // peer_tile transparency mask (0 or 1)
     uint16 map_pitch;
+    bool quiet; // plan 125: the spell's (its script prints what follows, the prompt comes at its end)
 
     inline void blit_tile(uint16 x, uint16 y, uint8 c);
     inline void blit_actor(Actor *actor);
@@ -742,8 +743,8 @@ class PeerEffect : public PauseEffect
     uint8 u6_peer_class(uint8 flags1);
 
 public:
-    PeerEffect(uint16 x, uint16 y, uint8 z, Obj *callback_obj=0);
-    ~PeerEffect() { }
+    PeerEffect(uint16 x, uint16 y, uint8 z, Obj *callback_obj=0, bool no_prompt=false);
+    ~PeerEffect();
     void init_effect();
     void delete_self();
 };

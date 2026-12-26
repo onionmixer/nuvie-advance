@@ -13,3 +13,4 @@ end
 print("\n")
 actor_wound_msg(actor)
 actor_yell_for_help(receiver, actor, 1)
+_G.g_u6_spell_result = 0xff -- [U6 orig] plan 125: 0x226AD -> 0x226BE

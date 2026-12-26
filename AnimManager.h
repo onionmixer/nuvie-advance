@@ -10,6 +10,7 @@
 #include "TimedEvent.h"
 #include "CallBack.h"
 #include "MapEntity.h"
+#include "U6FadeRandom.h"
 #include "U6LineWalker.h"
 
 using std::list;
@@ -417,6 +418,7 @@ class TileFadeAnim : public TileAnim
 	bool should_delete_to_tile;
 	uint16 pixels_per_update; //the number of pixels to change in each update.
 	unsigned char mask[256];
+	U6FadeRandom output_random; // [U6 orig] plan 125: the driver's own order, not the game's random numbers
 
 public:
 	TileFadeAnim();

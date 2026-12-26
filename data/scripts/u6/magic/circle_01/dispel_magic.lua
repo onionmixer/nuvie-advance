@@ -7,5 +7,6 @@ if cleared == nil then return false end -- the effects call was refused (plan 10
 if cleared == true then
 	magic_success()
 else
+	_G.g_u6_spell_result = 2 -- [U6 orig] plan 125: 0x225A4 -> 0x22951
 	magic_no_effect()
 end

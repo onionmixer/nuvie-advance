@@ -243,7 +243,7 @@ end
 local function u6_record_name(rec)
 	if rec == nil then return "nothing" end
 	if rec.luatype == "actor" then return Actor.u6_name(rec) end -- [U6 orig] 0x1D15C of the raw record
-	return rec.name
+	return u6_obj_name(rec) -- [U6 orig] plan 125: 0x1D15C's name, its plural part by ds:049D
 end
 
 select_actor = function()
@@ -680,11 +680,12 @@ function magic_wind_spell(spell_num, tile_num)
 	local loc = select_location()
 	if not current() then return false end
 
-	if loc == nil then return end
-
 	print("\n")
+	-- [U6 orig] plan 125: 0x24E78 - "\n", 0x37940(0, the caster), then the square: none (Esc) or the caster's own -> "No effect"
+	magic_casting_fade_effect(caster)
+	if not current() then return false end
 
-	if loc.x == caster.x and loc.y == caster.y then return magic_no_effect() end
+	if loc == nil or (loc.x == caster.x and loc.y == caster.y) then return magic_no_effect() end
 
 	local hit_items = magic_wind(tile_num, caster, loc.x, loc.y)
 	if not current() then return false end
@@ -806,9 +807,9 @@ magic_init("Disable", "avm", 0x13, 4, 3, "u6/magic/circle_04/disable.lua");
 magic_init("Fire Field", "ifg", 0x94, 4, 4, "u6/magic/circle_04/fire_field.lua");
 magic_init("Great Heal", "vm", 0x51, 4, 5, "u6/magic/circle_04/great_heal.lua");
 magic_init("Locate", "iw", 0x02, 4, 6, "u6/magic/circle_04/locate.lua");
-magic_init("Mass Dispel", "vajo", 0x60, 4, 7, "u6/magic/circle_04/mass_dispel.lua"); -- The original engine uses 0x16
-magic_init("Poison Field", "ing", 0x16, 4, 8, "u6/magic/circle_04/poison_field.lua"); -- The original engine uses 0x54
-magic_init("Sleep Field", "izg", 0x54, 4, 9, "u6/magic/circle_04/sleep_field.lua"); -- The original engine uses 0x60
+magic_init("Mass Dispel", "vajo", 0x16, 4, 7, "u6/magic/circle_04/mass_dispel.lua"); -- [U6 orig] plan 125: ds:0D44's masks for these three
+magic_init("Poison Field", "ing", 0x54, 4, 8, "u6/magic/circle_04/poison_field.lua");
+magic_init("Sleep Field", "izg", 0x60, 4, 9, "u6/magic/circle_04/sleep_field.lua");
 magic_init("Wind Change", "rh", 0x88, 4, 10, "u6/magic/circle_04/wind_change.lua");
 
 magic_init("Energy Field", "isg", 0x15, 5, 1, "u6/magic/circle_05/energy_field.lua");

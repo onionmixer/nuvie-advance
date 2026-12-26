@@ -5404,12 +5404,57 @@ bool Event::u6_scroll_read_key(const SDL_Keysym &key, char ascii) {
     return false;
   if (!u6_use_read_bios_key(key))
     return true;
+  if (u6_peer_read && !well && u6_peer_key(key, ascii))
+    return true;
 
   SDL_Event ev = {};
   ev.key.keysym = key;
   if (u6_use_read_panel_key(&ev))
     return true;
   return u6_scroll_read_return(well, (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)) ? 0 : (uint8) ascii);
+}
+
+/* [U6 orig] plan 125: Peer's key 0x39C16 with the map focus the Cast's Enter left (0492 1; an icon's: 0, any key ends it): Space / ESC only 0492 = 0
+ * (0x169F7), an arrow moves the cell and shows the map again with it (0x16ACA, 0x1297E(1) over the view), Enter, 'C' and a member's digit take their pick
+ * and end it (0x16A16, 0x16D14), the others end it. true: the key is used up. (TAB, the focus on to the panel: recorded, ends it here) */
+bool Event::u6_peer_key(const SDL_Keysym &key, char ascii) {
+  if (u6_cast_0492 != 1 || !u6_cursor_active())
+    return false;
+  if (key.sym == SDLK_ESCAPE && !(key.mod & KMOD_ALT)) { // (the BIOS: Ctrl + ESC 011B too)
+    u6_cast_0492 = 0;
+    return true;
+  }
+  if (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+    return false;
+  const sint8 d = u6_key_direction(key);
+  if (d >= 0) {
+    sint16 dx, dy;
+    u6_dir_step(d, dx, dy);
+    if (!u6_cell_known)
+      u6_store_cell(5, 5);
+    u6_b6d9 = d;
+    const int cx = u6_sdir_cx, cy = u6_sdir_cy;
+    u6_spell_step_cell(dx, dy);
+    if (cx != u6_sdir_cx || cy != u6_sdir_cy) { // (a refused step draws nothing)
+      map_window->set_overlay(NULL);
+      u6_place_cell();
+      map_window->set_show_cursor(true);
+      if (U6ObjListBridge::get()->active())
+        map_window->u6_effect_screen(1); // 0x1297E(1)
+    }
+    return true;
+  }
+  if (key.sym == SDLK_SPACE) {
+    u6_cast_0492 = 0;
+    return true;
+  }
+  const int kept = u6_0497; // (04BE 1: 0x16A20 leaves it)
+  u6_eye_focus = 1;
+  if (u6_eye_focus_key(key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER ? 13 : (uint8) ascii))
+    u6_cast_0492 = 0;
+  u6_eye_focus = 0;
+  u6_0497 = kept;
+  return false;
 }
 
 bool Event::u6_scroll_read_return(bool well, uint16 code) {
@@ -12779,6 +12824,20 @@ void Event::u6_eye_panel(uint16 code) {
   u6_eye_show();
 }
 
+// the direction (0 N .. 7 NW) of a key, -1: none
+sint8 Event::u6_key_direction(const SDL_Keysym &key) {
+  static const struct { ActionKeyType t; SDL_Keycode k, kp; } dirs[] = { // (0 N .. 7 NW)
+    { NORTH_KEY, SDLK_UP, SDLK_KP_8 }, { NORTH_EAST_KEY, SDLK_PAGEUP, SDLK_KP_9 }, { EAST_KEY, SDLK_RIGHT, SDLK_KP_6 }, { SOUTH_EAST_KEY, SDLK_PAGEDOWN, SDLK_KP_3 },
+    { SOUTH_KEY, SDLK_DOWN, SDLK_KP_2 }, { SOUTH_WEST_KEY, SDLK_END, SDLK_KP_1 }, { WEST_KEY, SDLK_LEFT, SDLK_KP_4 }, { NORTH_WEST_KEY, SDLK_HOME, SDLK_KP_7 } };
+  const SDL_Keycode sym = key.sym;
+  const ActionKeyType t = keybinder->GetActionKeyType(keybinder->get_ActionType(key));
+  const bool ctl = (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) != 0;
+  for (sint8 d = 0; d < 16; d++) // (nuvie's bindings first; '.': a binding without a type, 0)
+    if (d < 8 ? t == dirs[d].t && sym != SDLK_PERIOD : !ctl && (sym == dirs[d - 8].k || sym == dirs[d - 8].kp))
+      return d & 7;
+  return -1;
+}
+
 /* [U6 orig] PB-4b-5c-5b-17: a key of the eye's read (04BE 0; 0492 1 / 2: u6_eye_focus_key, u6_eye_move). The eight directions (0x164A4, the keypad's whatever NumLock says) 0x80; ESC 0x1B the end
  * (0x24B7F; Space, nuvie's other cancel key, is only returned); 27A9's panel keys are done inside the read; the others are returned: the next read */
 void Event::u6_eye_key(const SDL_Keysym &key) {
@@ -12787,15 +12846,12 @@ void Event::u6_eye_key(const SDL_Keysym &key) {
   const SDL_Keycode sym = key.sym;
   const ActionType a = keybinder->get_ActionType(key);
   const ActionKeyType t = keybinder->GetActionKeyType(a);
-  static const struct { ActionKeyType t; SDL_Keycode k, kp; } dirs[] = { // (0 N .. 7 NW)
-    { NORTH_KEY, SDLK_UP, SDLK_KP_8 }, { NORTH_EAST_KEY, SDLK_PAGEUP, SDLK_KP_9 }, { EAST_KEY, SDLK_RIGHT, SDLK_KP_6 }, { SOUTH_EAST_KEY, SDLK_PAGEDOWN, SDLK_KP_3 },
-    { SOUTH_KEY, SDLK_DOWN, SDLK_KP_2 }, { SOUTH_WEST_KEY, SDLK_END, SDLK_KP_1 }, { WEST_KEY, SDLK_LEFT, SDLK_KP_4 }, { NORTH_WEST_KEY, SDLK_HOME, SDLK_KP_7 } };
   const bool ctl = (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) != 0;
-  for (sint8 d = 0; d < 16; d++) // (nuvie's bindings first; '.': a binding without a type, 0)
-    if (d < 8 ? t == dirs[d].t && sym != SDLK_PERIOD : !ctl && (sym == dirs[d - 8].k || sym == dirs[d - 8].kp)) {
-      u6_eye_move(d & 7);
-      return;
-    }
+  const sint8 dir = u6_key_direction(key);
+  if (dir >= 0) {
+    u6_eye_move(dir);
+    return;
+  }
   if (sym == SDLK_ESCAPE ? !(key.mod & KMOD_ALT) : t == CANCEL_ACTION_KEY && !(sym >= 0x20 && sym <= 0x7E)) { // (the BIOS: Ctrl + ESC 011B too, Alt + ESC not)
     if (!u6_eye_focus_key(0x1B))
       map_window->u6_wizard_eye_finish();

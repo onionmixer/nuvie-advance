@@ -16,7 +16,7 @@ if obj == nil then return end
 local _, _, level = u6_view_centre()
 local made = u6_spell_dispel_field(loc.x, loc.y, level)
 if made == 1 then
-  hit_anim(loc.x, loc.y)
+  if u6_square_flash(loc.x, loc.y) == false then return false end -- [U6 orig] plan 125: 0x229EB 0x2C20F(the deleted record)
   -- [U6 orig] 0x229F0: 0x18F86 after 0x2C20F's hit (plan 109i-42 §179)
   if u6_spell_effects(0, "dispel") == false then return false end
   return magic_success()
