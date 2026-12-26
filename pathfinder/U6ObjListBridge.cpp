@@ -14868,13 +14868,19 @@ try
             body_sync(a);
             if(!shadow) return false;
         }
-    for(int i = 0; i < n && n <= 16; i++)                // (more: body_project takes the parts along - plan 113o)
+    // (more: body_project takes the parts along - plan 113o; plan 121: a rider's back goes when it gets off below)
+    auto has_bodies = [&](bool riders) -> bool
     {
-        Actor *a = party->get_actor(i);
-        std::list<Obj *> *l = a->get_surrounding_obj_list();
-        if(l && !l->empty())
-            { stop("teleport: a party member with body objects (not translated)"); return false; }
-    }
+        for(int i = 0; i < party->get_party_size() && n <= 16; i++)
+        {
+            Actor *a = party->get_actor(i);
+            std::list<Obj *> *l = a->get_surrounding_obj_list();
+            if(l && !l->empty() && (riders || a->get_obj_n() != 0x1AF))
+                { stop("teleport: a party member with body objects (not translated)"); return true; }
+        }
+        return false;
+    };
+    if(has_bodies(false)) return false;
     // 0x183B2(0)'s rider loop and its 0x1838C on the old centre
     hz_home.clear(); body_out.clear();
     tele_started = true;                                 // from here a refusal is not a fallback to nuvie's own teleport
@@ -14889,6 +14895,7 @@ try
     owner.require();
     if(!dismounted)
         { if(shadow) stop("teleport: a rider could not get off"); return false; }
+    if(has_bodies(true)) return false;
     uint16 ocx, ocy;
     mw->u6_effect_centre(ocx, ocy);
     int oz = m->level & 0xFFFF; // [U6 orig] 18668 / 183B2 read global 2C5A, even when actor records pack FFFF to F

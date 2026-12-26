@@ -2681,7 +2681,9 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
                         u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
                     case USE_U6_POTION_ORANGE:
                         new HitEffect(target); // [U6 orig] 0x2C20F before the sleep flag
-                        items.actor2_ref->set_asleep(true);
+                        // [U6 orig] plan 121: 0x33057 / 0x3305D the sleep bit and 0x2B5A4 - a rider gets off first
+                        if(!U6ObjListBridge::get()->active() || (!static_cast<U6Actor *>(items.actor2_ref)->u6_sleep() && !U6ObjListBridge::get()->active()))
+                            items.actor2_ref->set_asleep(true);
                         // [U6 orig] plan 109i-42 §218: 0x3304A-0x33062 (0x2C20F, the sleep bit, 0x2B5A4) select nobody - a
                         // sleeping selected member is replaced by 0x2A8DA's unfit search at the next turn (Party::
                         // u6_control_fixup); aboard the vehicle stays selected (nuvie's set_actor made actor 0 WT 0)
@@ -4136,7 +4138,7 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
  //Add a temporary horse actor onto the map.
  if(obj->obj_n == OBJ_U6_HORSE_WITH_RIDER)
    {
-    if(u6_dismount(actor)) bridge->spell_effects(3, "dismount"); // [U6 orig] plan 120: 0x34E0C 0x12C6C, also after "No room!"
+    u6_dismount(actor);
     return true;
    }
  actor_obj = actor->make_obj();
@@ -4198,8 +4200,8 @@ void U6UseCode::u6_consume(Obj *obj, int rule)
 
 /* [U6 orig] the conversation opcode 0x9C HORSE (0x208A1, plan 109i-21): 0x34AC1(a, ds:2C56, ds:2C58,
  * 0x19533(0x1AF, MF & 7) = MF & 7, 0) - the buyer is relocated to the centre square (0x12F9B with its own word, the
- * bridge's mounting branch), becomes a horse with rider facing as before and gets a new back behind it. 0x1838C and
- * 0x12C6C after it are not made (the centre stays where it was). */
+ * bridge's mounting branch), becomes a horse with rider facing as before and gets a new back behind it; 0x1838C on the
+ * centre and 0x12C6C end it (0x34B81, 0x34B86; plan 121). */
 bool U6UseCode::u6_converse_horse(Actor *a)
 {
     if(!a) return false;
@@ -4239,6 +4241,12 @@ bool U6UseCode::u6_converse_horse(Actor *a)
       }
     if(tr)
         bridge->horse_converse_end(a);
+    if(tr && generation == bridge->generation() && bridge->active())
+    {
+        actor_manager->updateActors(cx, cy, z);
+        obj_manager->update(cx, cy, z, false);
+        if(bridge->active() && generation == bridge->generation()) bridge->spell_effects(3, "mount");
+    }
     return generation == bridge->generation() && (!active || bridge->active());
 }
 
@@ -4257,7 +4265,7 @@ bool U6UseCode::u6_party_dismount()
 /* [U6 orig] 0x34C80 (plan 108; plan 108b: also from the death look 0x2B5A4): the rider's word is 0x19533(base type,
  * movement flags & 7); the horse is made by 0x363E9 at 0,0 and moved to the first square of the 3x3 around the rider
  * (x outer, y inner, no centre) where 0x25D7F lets it stand, else "No room!" and no horse. With the shadow list the
- * model chooses the square. The 0x12C6C at its end (the idle pass and the redraw) is not made here. */
+ * model chooses the square. With the shadow list 0x12C6C ends it, also after "No room!" (0x34E0C; plans 120, 121). */
 bool U6UseCode::u6_dismount(Actor *actor)
 {
     if(!actor || actor->get_obj_n() != OBJ_U6_HORSE_WITH_RIDER) return false;
@@ -4297,14 +4305,14 @@ bool U6UseCode::u6_dismount(Actor *actor)
     {
         if(!bridge->omon_dismount(actor, &room)) return false;
         if(!room) { scroll->display_string("\nNo room!\n"); if(!bridge->omon_unmake(bridge->omon_last)) return false; }
-        return bridge->horse_dismount_end(actor,NULL) && generation == bridge->generation() && bridge->active();
+        return bridge->horse_dismount_end(actor,NULL) && generation == bridge->generation() && bridge->spell_effects(3, "dismount") && bridge->active();
     }
     if(tr && bridge->dismount_no_slot())
     {
         // [U6 orig] plan 112n: every temporary actor record is in use - 0x363E9 gives -1: no horse, and no word about it when a
         // square was free for "it"
         if(!room) scroll->display_string("\nNo room!\n");
-        return bridge->horse_dismount_end(actor,NULL) && generation == bridge->generation() && bridge->active();
+        return bridge->horse_dismount_end(actor,NULL) && generation == bridge->generation() && bridge->spell_effects(3, "dismount") && bridge->active();
     }
 
     // 34D79 always constructs a horse, even if every candidate failed and it is deleted below.
@@ -4335,6 +4343,8 @@ bool U6UseCode::u6_dismount(Actor *actor)
     // [U6 orig] 0x34DCE's relocation of the new horse: movement flag 8, 0x12F9B (plan 109i-19)
     if(ok && tr && room && generation == bridge->generation() && bridge->active())
         ok = bridge->dismount_hazard(horse);
+    if(ok && tr && generation == bridge->generation() && bridge->active())
+        ok = bridge->spell_effects(3, "dismount");       // 0x34E0C
     return ok && generation == bridge->generation() && (!active || bridge->active());
 }
 

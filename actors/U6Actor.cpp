@@ -1025,6 +1025,7 @@ bool U6Actor::u6_sleep()
     if(!bridge->horse_dismount_end(this,horse)) return false;
     if(room && gen==bridge->generation() && bridge->active() && !bridge->dismount_hazard(horse)) return false;
     }
+    if(gen==bridge->generation() && bridge->active() && !bridge->spell_effects(3,"dismount")) return false; // 0x34E0C (plan 121)
     dismounted=true;
  }
  if(gen!=bridge->generation() || (active && !bridge->active())) return false;
