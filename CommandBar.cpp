@@ -496,6 +496,8 @@ void CommandBar::display_information()
     string infostring(game->get_clock()->get_date_string());
     infostring += " Wind:";
     infostring += wind;
+    if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style() && wind.length() == 1)
+        infostring += " ";                           // [U6 orig] plan 116: always 18 characters (ds:"%2d-%02d-%04d Wind:%2s"): seen with altered colours only
     font->drawString(screen, infostring.c_str(), area.x + 8, area.y, font_color, font_color);
 }
 

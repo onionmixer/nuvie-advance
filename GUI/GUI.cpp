@@ -31,6 +31,7 @@
 
 #include "GUI.h"
 #include "GUI_types.h"
+#include "GUI_Dialog.h"
 
 #ifdef HAVE_JOYSTICK_SUPPORT
 #include "Keys.h"
@@ -213,13 +214,15 @@ void GUI::Display()
 	if (dragging || full_redraw)
 		complete_redraw = true;
 
+	bool dots = false; // plan 115a / 116: the game's screen, below nuvie's own dialogs
 	for ( i=0; i<numwidgets; ++i ) {
 		if ( widgets[i]->Status() == WIDGET_VISIBLE ) {
+			if(!dots && dynamic_cast<GUI_Dialog *>(widgets[i])) { U6DrvBlock::draw(screen); dots = true; }
 			widgets[i]->Display(complete_redraw);
       //screen->update(widgets[i]->area.x,widgets[i]->area.y,widgets[i]->area.w,widgets[i]->area.h);
 		}
 	}
-	U6DrvBlock::draw(screen); // plan 115a
+	if(!dots) U6DrvBlock::draw(screen); // plan 115a
 	//SDL_UpdateRect(screen, 0, 0, 0, 0);
 
 	int mx, my;

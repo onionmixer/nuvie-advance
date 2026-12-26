@@ -56,6 +56,7 @@ struct Panel { const State *was; int kind; explicit Panel(bool fresh, int what =
 /* points that reached the screen instead of the back buffer, where no later drawing covers them (320 x 200) */
 void dot(int x, int y, uint8_t colour);
 void erase(int x0, int y0, int x1, int y1);
+void strip();                                // the date and the wind (16..159 x 168..175) are printed again: once a turn
 void draw(Screen *s);
 }
 

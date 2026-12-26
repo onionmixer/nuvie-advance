@@ -120,7 +120,7 @@ class GameClock
 // uint32 get_time()  { return(time_counter); } // get_game_ticks() is preferred
  uint32 get_turn()  { return(move_counter); }
 
- void u6_poke_time(uint8 h, uint8 d, uint8 mo) { hour = h; day = d; month = mo; } // plan 113n (test only)
+ void u6_poke_time(uint8 h, uint8 d, uint8 mo, int mi = -1) { hour = h; day = d; month = mo; if(mi >= 0) minute = (uint8)mi; } // plan 113n (test only)
  void set_timer(uint8 timer_num, uint8 val);
  uint8 get_timer(uint8 timer_num);
  void update_timers(uint8 amount);

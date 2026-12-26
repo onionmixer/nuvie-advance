@@ -1180,6 +1180,9 @@ void MapWindow::Display(bool full_redraw)
 
  if(game->is_orig_style())
 	 drawBorder();
+ for(size_t k = 0; k < u6_hands_late.size(); k++) // plan 116
+	 screen->fill(0, u6_hands_late[k].first, u6_hands_late[k].second, 1, 1);
+ u6_hands_late.clear();
 
  if(overlay && overlay_level == MAP_OVERLAY_ONTOP)
    screen->blit(area.x, area.y, (unsigned char *)(overlay->pixels), overlay->format->BitsPerPixel, overlay->w, overlay->h, overlay->pitch, true, &clip_rect);
@@ -1306,6 +1309,7 @@ inline void MapWindow::drawActor(Actor *actor)
 
 void MapWindow::drawObjs()
 {
+ u6_clock_tile = game_type == NUVIE_GAME_U6 ? obj_manager->get_obj_tile_num(OBJ_U6_CLOCK) : 0xFFFF; // plan 116
  //FIX we need to make this more efficent.
  if(U6ObjListBridge::get()->f4a_active)   // [U6 orig] plan 109 F4a-1b: the cut records the original's frame skips
    U6ObjListBridge::get()->f4a_frame(cur_x < 0 ? 0 : cur_x, cur_y < 0 ? 0 : cur_y, cur_x + win_width, cur_y + win_height, cur_level);
@@ -1528,15 +1532,41 @@ inline void MapWindow::drawTopTile(Tile *tile, uint16 x, uint16 y, bool toptile)
  if(toptile)
     {
      if(tile->toptile)
-//        screen->blit(x*16,y*16,tile->data,8,16,16,16,tile->transparent,&clip_rect);
+       {
         screen->blit(area.x+(x*16)-cur_x_add,area.y+(y*16)-cur_y_add,tile->data,8,16,16,16,tile->transparent,&clip_rect);
+        if(tile->tile_num == u6_clock_tile) u6_clock_hands(x, y);
+       }
     }
  else
     {
      if(!tile->toptile)
-//        screen->blit(x*16,y*16,tile->data,8,16,16,16,tile->transparent,&clip_rect);
+       {
         screen->blit(area.x+(x*16)-cur_x_add,area.y+(y*16)-cur_y_add,tile->data,8,16,16,16,tile->transparent,&clip_rect);
+        if(tile->tile_num == u6_clock_tile) u6_clock_hands(x, y);
+       }
     }
+}
+
+/* [U6 orig] plan 116: 0x128E1 (called by 0x1297E, 0x12A2D, right after a tile basetile[0x9F] = 0x2BA, a clock's upper half): three points
+ * of the colour 0 (ds:2A58) - the centre (x + 4, y + 14), the hour hand one point from it in the direction ds:034B[hour % 12], the
+ * minute hand in minute * 2 / 15 (0..7: clockwise from the top, ds:01A2 / 01AA). With the picture driver's pointer moved (plan 115a)
+ * they go to the screen and the window covers them, but for 0x1297E(0), which does not copy it; the strip below it (a clock on the last
+ * row) keeps them until a turn's end */
+void MapWindow::u6_clock_hands(uint16 x, uint16 y)
+{
+ static const unsigned char black = 0;
+ int hx[3], hy[3];
+ U6BackBuffer::clock_hands(game->get_clock()->get_hour(), game->get_clock()->get_minute(), hx, hy);
+ const bool moved = U6DrvBlock::on();
+ for(int i = 0; i < 3; i++)
+   {
+    if(!moved)
+      screen->blit(area.x+(x*16)-cur_x_add+hx[i],area.y+(y*16)-cur_y_add+hy[i],(unsigned char *)&black,8,1,1,1,false,&clip_rect);
+    else if(u6_screen_n == 0)
+      u6_hands_late.push_back(std::make_pair(area.x+(x*16)-cur_x_add+hx[i], area.y+(y*16)-cur_y_add+hy[i])); // (over the border)
+    if(moved && y == 10 && x >= 1 && x <= 9)
+      U6DrvBlock::dot(x*16+hx[i], y*16+hy[i], 0);
+   }
 }
 
 void MapWindow::drawBorder()

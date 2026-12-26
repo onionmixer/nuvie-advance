@@ -63,6 +63,7 @@
 #include "Script.h"
 #include "Weather.h"
 #include "U6UseCode.h"
+#include "CommandBar.h"
 #include "MsgScroll.h"
 #include "GUI.h"
 #include "Screen.h"
@@ -2088,9 +2089,21 @@ const U6BackBuffer::Tiles *U6ObjListBridge::bb_animated()
     return bb_anim_ok ? bb_anim : NULL;
 }
 
+// [U6 orig] plan 116: what 0x128E1 reads besides the tables - the time, the picture driver's pointer (its low byte 0: R2b-2b3b)
+void U6ObjListBridge::view_clock()
+{
+    if(view_ds.size() < 0x10000) return;
+    Game *g = Game::get_game();
+    const U6DrvBlock::State s = U6DrvBlock::now();
+    view_ds[0x2C4C] = g->get_clock()->get_minute(); view_ds[0x2C4D] = g->get_clock()->get_hour();
+    U6Layer::ww(&view_ds[0], 0xECC4, g->get_view_manager()->u6_text_pair_frozen() ? s.off & 0xFF00 : s.off);
+    U6Layer::ww(&view_ds[0], 0xECC6, s.seg);
+}
+
 bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> &known)
 {
     if(view_ds.empty() || !bb_load()) return false;
+    view_clock();
     // the original draws its mouse pointer into the buffer (ds:01D0) and the keyboard cursor (ds:0492 == 1): this port
     // has neither - the whole buffer stays unknown while either is over the map
     bool cur = Game::get_game()->get_map_window()->get_show_cursor();
@@ -2355,13 +2368,19 @@ void erase(int x0, int y0, int x1, int y1)
     }
 }
 
+void strip()
+{
+    erase(16, 168, 159, 175);
+    if(on() && Game::get_game()->get_command_bar()) Game::get_game()->get_command_bar()->Redraw();   // (nuvie draws it on a change only)
+}
+
 void draw(Screen *s)
 {
     U6ObjListBridge::get()->song_after();
     if(loose.empty() || !on()) return;
     const int x_off = Game::get_game()->get_game_x_offset(), y_off = Game::get_game()->get_game_y_offset();
     for(std::map<int, uint8>::const_iterator i = loose.begin(); i != loose.end(); ++i) s->put_pixel(i->second, x_off + i->first % 320, y_off + i->first / 320);
-    s->update(x_off, y_off, 169, 169);
+    s->update(x_off, y_off, 169, 176);
 }
 }
 
@@ -17184,6 +17203,7 @@ void U6ObjListBridge::scr_capture()
 void U6ObjListBridge::scr_snapshot()
 {
     MapWindow *mw = Game::get_game()->get_map_window();
+    view_clock();
     scr_ds = view_ds; scr_gen = model_generation; scr_counter = anim_counter(); scr_corner = bb_corner();
     scr_cursor = mw->u6_cursor_drawn(scr_cx, scr_cy);
     scr_rain.clear();

@@ -6112,6 +6112,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(cv->running()) cv->continue_script();
         lua_pushboolean(L,cv->running()); lua_pushboolean(L,g->get_scroll()->is_input_open()); lua_pushboolean(L,g->get_scroll()->get_page_break());
         if(cv->get_allowed_input()) lua_pushstring(L,cv->get_allowed_input()); else lua_pushnil(L); return 4; }
+    else if(!strcmp(op,"bar-show")) { g->get_command_bar()->Show(); return 0; } // plan 116 (test only): as Game.cpp 415 after the hook
     else if(!strcmp(op,"map-show")) { g->get_map_window()->Show(); return 0; } // plan 109 §513 R2b-2b3b-1f (test only): as Game.cpp 391 after the hook
     else if(!strcmp(op,"bg-show")) { g->get_background()->Show(); return 0; } // plan 109 §513 N12 (test only): as Game.cpp 388 after the hook
     else if(!strcmp(op,"console-hide")) { ConsoleHide(); return 0; } // plan 109 §513 N12 (test only): as Game.cpp 362 (the hook runs inside load_save, Game.cpp 351)
@@ -6509,7 +6510,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushstring(L,t); return 1; }
     else if(!strcmp(op,"panel-refresh")) { g->get_view_manager()->u6_set_033a(); g->get_view_manager()->u6_panel_refresh(); return 0; } // plan 113n (test only): 033A = 1, 0x13A67
     else if(!strcmp(op,"panel-time")) { // plan 113n (test only): the clock's hour, day, month, the eclipse's timer; the moons of it
-        GameClock *c=g->get_clock(); const int h=(int)luaL_checkinteger(L,2),d=(int)luaL_checkinteger(L,3); c->u6_poke_time((uint8)h,(uint8)d,(uint8)luaL_checkinteger(L,4));
+        GameClock *c=g->get_clock(); const int h=(int)luaL_checkinteger(L,2),d=(int)luaL_checkinteger(L,3); c->u6_poke_time((uint8)h,(uint8)d,(uint8)luaL_checkinteger(L,4),(int)luaL_optinteger(L,7,-1));
         c->set_timer(GAMECLOCK_TIMER_U6_ECLIPSE,(uint8)luaL_checkinteger(L,5)); if(lua_toboolean(L,6)) b->moon_update(d,h); return 0; }
     else if(!strcmp(op,"panel-scroll")) { g->get_view_manager()->get_party_view()->u6_raw_scroll((int)luaL_checkinteger(L,2)); return 0; } // plan 113n (test only): ds:07CC
     else if(!strcmp(op,"panel-state")) { lua_pushstring(L,b->panel_state(lua_toboolean(L,2)).c_str()); return 1; } // plan 113n (test only, read-only)

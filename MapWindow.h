@@ -191,6 +191,8 @@ class MapWindow: public GUI_Widget
  int u6_cursor_drawn(int &cell_x, int &cell_y) const { cell_x = cursor_x; cell_y = cursor_y; return show_use_cursor ? 0x16C : show_cursor ? 0x16D : 0; } // plan 113l
  int u6_screen_n = 1; // plan 113s S3c-2c: 0x1297E's argument in the frame being drawn
  bool u6_effect_screen(int n); // original 1297E screen boundary, including 2A48 consumption
+ uint16 u6_clock_tile = 0xFFFF; void u6_clock_hands(uint16 x, uint16 y); // plan 116: 0x128E1
+ std::vector<std::pair<int, int> > u6_hands_late;
  bool u6_latent_clock(uint16 &x, uint16 &y); // plan 109 §513 R2b-2b3b-1c: a frame-0 clock (tile basetile[0x9F] = 0x2BA) in the composed view
  void u6_effect_frame_begin(); // inactive compatibility starts a new native frame
  void u6_quake_snapshot(std::vector<unsigned char> &pixels, SDL_Rect &rect);

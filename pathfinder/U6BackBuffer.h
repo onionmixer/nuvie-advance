@@ -11,7 +11,7 @@
  * tiles from 0x200 from objtiles.vga by masktype's blocks.
  * What this port does not reproduce is reported as unknown cells (the caller leaves those bytes unknown): tile aliases
  * (driver 0x4B from 1190E / 12023 / 13305 / 32A1D), the water / shore tiles the driver cycles in place (8..47), the
- * clock pixels (0x128E1), the cursor, the mouse pointer and the ds:2C69 random pixels. */
+ * cursor, the mouse pointer and the ds:2C69 random pixels. */
 #include <stdint.h>
 #include <string.h>
 #include <vector>
@@ -30,7 +30,7 @@ struct Tiles
     std::vector<uint8_t> mt;        // masktype.vga, LZW-decompressed (0xF80)
     std::vector<uint8_t> objt;      // objtiles.vga
     std::vector<uint16_t> basetile; // basetile (1024 words)
-    std::set<int> unknown_tiles;    // tiles whose pixels this port cannot give (aliases, cycled water, the clock)
+    std::set<int> unknown_tiles;    // tiles whose pixels this port cannot give (aliases, cycled water)
     std::vector<uint8_t> animmask;  // animmask.vga, LZW-decompressed (§270: driver 0x3F's 32 masks, 0x40 each)
     std::vector<uint8_t> animdata;  // animdata (count, tile_to_animate[32], first_anim_frame[32], and_masks[32], shift_values[32])
     std::map<int, uint16_t> mask_at;   // plan 113s S3c-2c: the driver's table 2C80 where it is altered (else 0x40 * i)
@@ -73,6 +73,15 @@ inline bool tile_data(const Tiles &t, int n, uint8_t out[256])
         return true;
     }
     return obj_tile(t, n, out);
+}
+
+// [U6 orig] plan 116: 0x128E1's three points in the 16 x 16 cell of a clock's upper half: the centre, the hour's, the minute's
+inline void clock_hands(int hour, int minute, int hx[3], int hy[3])
+{
+    static const int dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };   // ds:01A2, ds:01AA
+    static const int at[12] = { 0, 1, 1, 2, 3, 3, 4, 5, 5, 6, 7, 7 };                                // ds:034B
+    const int h = at[hour % 12], m = minute * 2 / 15 & 7;
+    hx[0] = 4; hy[0] = 14; hx[1] = 4 + dx[h]; hy[1] = 14 + dy[h]; hx[2] = 4 + dx[m]; hy[2] = 14 + dy[m];
 }
 
 // driver 0x42 (0x24D9): one tile word at (y, x)
@@ -170,8 +179,19 @@ inline bool render(const Tiles &t, const uint8_t *ds, uint8_t *buf, uint8_t *kno
             while(k && guard++ < 256)
             {
                 uint16_t nw = rw(ds, (uint16_t)(0xD5DC + 2 * k));
-                if(t.unknown_tiles.count(nw & 0x7FF) || (nw & 0x7FF) == clock_tile) unk = true;
+                if(t.unknown_tiles.count(nw & 0x7FF)) unk = true;
                 if(!blit(t, buf, y, x, nw)) unk = true;
+                if((nw & 0x7FF) == clock_tile)
+                {   // plan 116: 0x128E1 - into the buffer while ds:ECC4 leads to the driver's block (the callers put it and the time into ds)
+                    const int ptr = rw(ds, 0xECC4), seg = rw(ds, 0xECC6);
+                    int hx[3], hy[3];
+                    if((ptr & 0xFF) == 0) unk = true;
+                    else if(ptr == 0x52 && seg == 0x45AA)
+                    {
+                        clock_hands(ds[0x2C4D], ds[0x2C4C], hx, hy);
+                        for(int i = 0; i < 3; i++) buf[(y + hy[i]) * W + x + hx[i]] = 0;
+                    }
+                }
                 k = ds[(uint16_t)(0xE5E0 + k)];
             }
             if(unk)

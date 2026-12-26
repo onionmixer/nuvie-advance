@@ -221,7 +221,7 @@ void GameClock::advance_to_next_hour()
 
 void GameClock::inc_minute(uint16 amount)
 {
- U6DrvBlock::erase(16, 168, 159, 168); // [U6 orig] plan 115a: a turn's end draws the sky's strip
+ U6DrvBlock::strip(); // [U6 orig] plan 115a / 116: a turn's end prints the date's strip below the map again
  minute += amount;
 
  if(minute >= 60)
