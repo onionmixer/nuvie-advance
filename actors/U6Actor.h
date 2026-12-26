@@ -131,6 +131,7 @@ class U6Actor: public Actor
  void u6_restore_base_obj(); // [U6 orig] 0x13705 / 0x2CBE5: full word from far ds:8C30
  std::string u6_name(); // [U6 orig] 0x1D15C: an actor record's name in combat / command text (plan 109i-42 §157)
  std::string u6_name(uint16 cur_word); // (plan 109 §513 D2b-2b-2a: with the record's current word ds:3548 given - the model's)
+ static bool u6_flash(int x, int y); // [U6 orig] plan 125: 0x2C20F's display for a record >= 0x100 at x, y
  bool u6_hit(bool show = true); // [U6 orig] 0x2C20F: display first, then latest slot's MF/wake/full word
  bool u6_rider_lies_down(); // plan 112m: 0x2B5A4 for a living rider of the schedule
  bool u6_sleep(); // status4 + 2B5A4 only; hit/immune/int checks belong to the caller

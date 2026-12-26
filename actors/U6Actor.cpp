@@ -780,6 +780,23 @@ void hit_trace(const U6Hit::State &s, const char *phase)
 }
 }
 
+/* [U6 orig] plan 125: 0x2C20F for a thing's record (>= 0x100) at x, y - its display alone (no movement flags; the status byte's alias is
+ * the caller's to refuse). False: refused / the model was replaced meanwhile */
+bool U6Actor::u6_flash(int x, int y)
+{
+ Game *g = Game::get_game();
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ const bool active = bridge->active(); const unsigned generation = bridge->generation();
+ U6Hit::State s; s.actor = 0x100; s.x = x; s.y = y;
+ uint16 cx, cy; g->get_map_window()->u6_effect_centre(cx, cy); s.cx = cx; s.cy = cy;
+ HitDisplayScope scope(bridge, g->get_map_window());
+ HitDisplay cb(x, y); U6Hit::display(s, cb);
+ if(cb.failed || bridge->effects_frame_refused() || generation != bridge->generation() || (active && !bridge->active()))
+  return false;
+ if(s.pending) bridge->effect_pending(1);
+ return true;
+}
+
 bool U6Actor::u6_hit(bool show)
 {
  Game *g = Game::get_game();

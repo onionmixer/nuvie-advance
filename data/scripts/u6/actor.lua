@@ -660,9 +660,12 @@ function u6_omon_things(rec, obj_n, budget)
 	end
 end
 
+g_actor_copied = false -- plan 125: the next actor_init is for a record 0x2C14F copies over (nothing is rolled); once
+
 function actor_init(actor, alignment, from_egg)
 
  local actor_base = actor_tbl[actor.obj_n]
+ if g_actor_copied then actor_base = nil g_actor_copied = false end
  if actor_base ~= nil then
  
    actor.str = actor_randomise_stat(actor_base[1])
@@ -1028,7 +1031,12 @@ function actor_take_hit(attacker, defender, max_dmg)
       attacker.exp = attacker.exp + exp_gained
    else
       -- [U6 orig] 0x2CD26: a grazed object's name follows ds:049D (plan 109i-39b)
-      print("`"..(defender.luatype == "actor" and Actor.u6_name(defender) or u6_obj_name(defender)).." grazed.\n") -- [U6 orig] 0x2CD26 (the name kept for 0x2CDBD): 0x1D15C's name (plan 109i-42 §157)
+      local name = defender_type == "actor" and Actor.u6_name(defender) or u6_obj_name(defender) -- [U6 orig] 0x2CD26 (the name kept for 0x2CDBD): 0x1D15C's name (plan 109i-42 §157)
+      -- [U6 orig] plan 125: 0x2CD10's param < 1 -> 0x2C20F first: the flash, the movement flag 8, a sleeper wakes
+      local shown
+      if defender_type == "actor" then shown = Actor.u6_hit(defender, true) else shown = u6_object_flash(defender) end
+      if not shown then return false end
+      print("`"..name.." grazed.\n")
    end
    
    if defender_type == "actor" then
@@ -1433,7 +1441,10 @@ function slime_split_orig(defender, sx, sy, head_level, is_a)
 				return true
 			end
 			local new = nil
+			-- [U6 orig] plan 125: 0x1AA00 + 0x2C14F roll nothing (0x363E9 is not called)
+			g_actor_copied = true
 			if not u6_next_free_actor_none() then new = Actor.new(0x177, nx, ny, z) end
+			g_actor_copied = false
 			if new == nil or not u6_f4c_a_slime_copy(new, defender, head_level) then
 				if is_a then u6_f4c_a_stop("a hit on a slime-typed record: the split's actor was not made as the original's")
 				else u6_slime_stop("the new slime was not made as the original's (nuvie's actor slots / the model's record)") end

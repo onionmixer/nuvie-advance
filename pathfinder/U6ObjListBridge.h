@@ -925,6 +925,7 @@ public:
     int trap_delete(Obj *lockable);
     // [U6 orig] 0x2C2E5: ordinary object damage; no command transaction is held across hit/trap effects.
     bool object_damage_prepare(Obj *obj, int amount, Actor *viewer);
+    bool object_flash_ok(Obj *obj, int record);
     bool object_damage_alive(Obj *obj, int record);
     bool object_damage_delete(Obj *obj, bool *deleted);
     int torch_burn(Obj *o, int turns);

@@ -11563,6 +11563,15 @@ bool U6ObjListBridge::object_damage_prepare(Obj *obj, int amount, Actor *viewer)
     return true;
 }
 
+// [U6 orig] plan 125: 0x2C20F on record r >= 0x100 - its status byte ds:9FAB + r is flags[r-0x100]: bit 4 would write a word (not translated)
+bool U6ObjListBridge::object_flash_ok(Obj *obj, int r)
+{
+    if(!shadow) return false;
+    if(r < 0x100 || obj_record(obj) != r) { stop("object flash: no thing's record"); return false; }
+    if(m->flags[r-0x100] & 4) { stop("object flash: hit status alias has bit4 (unsupported)"); return false; }
+    return true;
+}
+
 bool U6ObjListBridge::object_damage_alive(Obj *obj, int r)
 {
     if(!shadow) return false;

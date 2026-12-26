@@ -86,6 +86,7 @@ class U6UseCode: public UseCode, public CallBack
  std::string u6_count_name(Obj *o, int *count = NULL, Obj *named = NULL); // [U6 orig] 0x2FED1 (returns the count, 1 for an article) + 0x1D15C
  std::string u6_name(Obj *o);       // [U6 orig] 0x1D15C alone: the name with the current ds:049D (plan 109i-39)
  int u6_trap(Obj *obj, Actor *viewer = NULL, bool strict = false); // 0x31F33: -1 refused, 0 absent, 1 executed
+ bool u6_object_flash(Obj *obj);                // [U6 orig] plan 125: 0x2C20F on a thing's record; false: refused
  bool u6_object_damage(Obj *obj, int amount);   // [U6 orig] 0x2C2E5's ordinary object branch; true only on completion
  void u6_search_any(Obj *obj, uint16 x, uint16 y); // 0x30031 with the shadow list, else nuvie's search
  bool use_container_nuvie(Obj *obj); // legacy other-actor / ship extension API

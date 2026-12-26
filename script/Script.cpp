@@ -328,6 +328,7 @@ static int nscript_u6_test_converse_horse(lua_State *L);
 static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
 static int nscript_u6_object_damage(lua_State *L);
+static int nscript_u6_object_flash(lua_State *L);
 static int nscript_u6_test_window_click(lua_State *L);
 static int nscript_u6_test_crate_select(lua_State *L);
 static int nscript_objlist_read1(lua_State *L);
@@ -1055,6 +1056,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_test_window_open");
    lua_pushcfunction(L, nscript_u6_object_damage);
    lua_setglobal(L, "u6_object_damage");
+   lua_pushcfunction(L, nscript_u6_object_flash);
+   lua_setglobal(L, "u6_object_flash");
    lua_pushcfunction(L, nscript_u6_test_window_click);
    lua_setglobal(L, "u6_test_window_click");
    if(getenv("U6_SELFTEST"))
@@ -7245,6 +7248,14 @@ static int nscript_u6_test_use_key(lua_State *L)
 	static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_use_key(k, t, NULL, t->is_on_map() ? t->x - Game::get_game()->get_player()->get_actor()->get_x() : 0,
 			t->is_on_map() ? t->y - Game::get_game()->get_player()->get_actor()->get_y() : 0);
 	return 0;
+}
+
+// [U6 orig] plan 125: 0x2C20F on a thing (a graze, 0x2CD10); false: refused
+static int nscript_u6_object_flash(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+	lua_pushboolean(L, static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_object_flash(nscript_get_obj_from_args(L, 1)));
+	return 1;
 }
 
 // [U6 orig] 0x2C2E5: production Lua object-hit bridge (plan 109d).

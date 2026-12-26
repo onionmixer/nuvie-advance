@@ -1581,7 +1581,7 @@ void Player::attack_select_init(bool use_attack_text, bool u6_shared_cursor)
    }
  
  if(attack_select_next_weapon(false, use_attack_text) == false)
-   attack_select_weapon_at_location(ACTOR_NO_READIABLE_LOCATION, use_attack_text); // attack with hands.
+   attack_select_weapon_at_location(ACTOR_NO_READIABLE_LOCATION, false, use_attack_text); // attack with hands.
  
  map_window->centerCursor();
 

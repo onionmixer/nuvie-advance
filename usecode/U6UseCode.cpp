@@ -771,6 +771,17 @@ static Obj *u6_trap_child(Obj *obj, bool deep)
     return NULL;
 }
 
+// [U6 orig] plan 125: 0x2C20F on a thing's record - where it is shown goes by the record's X / Y (ds:6828)
+bool U6UseCode::u6_object_flash(Obj *obj)
+{
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    if(!obj) return false;
+    if(!bridge->active()) return U6Actor::u6_flash(obj->x, obj->y);
+    const int r = bridge->obj_record(obj);
+    if(!bridge->object_flash_ok(obj, r)) return false;
+    return U6Actor::u6_flash(bridge->model().X(r), bridge->model().Y(r)) && bridge->object_flash_ok(obj, r);
+}
+
 // [U6 orig] 0x2C2E5: byte durability, qualified trap before deletion, original spill and mirror exception.
 bool U6UseCode::u6_object_damage(Obj *obj, int amount)
 {
@@ -842,8 +853,7 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
         }
         void hit()
         {
-            HitEffect *hit=new HitEffect(MapCoord(obj->x,obj->y));
-            AsyncEffect *e=new AsyncEffect(hit); if(!e->run_checked(*hit)) failed=true;
+            if(!uc->u6_object_flash(obj)) failed = true;
         }
         void quantity(int value)
         {
