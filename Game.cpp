@@ -770,6 +770,8 @@ void Game::time_changed()
     {
         if(game->is_orig_style()) // others constantly update
             get_command_bar()->update(); // date & wind
+        if(!get_view_manager()->get_party_view()->needs_redraw() && get_view_manager()->get_current_view() == (View *)get_view_manager()->get_party_view())
+            U6DrvBlock::panel_again(); // plan 115a: the original does not draw the list for it
         get_view_manager()->get_party_view()->update(); // sky
     }
     get_map_window()->updateAmbience();

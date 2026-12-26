@@ -50,6 +50,7 @@
 #include "ActorView.h"
 #include "InventoryView.h"
 #include "Background.h"
+#include "U6DrvBlock.h"
 #include "Keys.h"
 
 #define USE_BUTTON 1 /* FIXME: put this in a common location */
@@ -1685,9 +1686,15 @@ void MapWindow::u6_hit_rain_screen(bool next_screen, int n)
 	if(u6_hit_rain_frames.empty()) u6_normal_rain_owned=true;
 	if(next_screen) frame = U6HitRainFrame();
 	if(frame.sampled) return;
+	if(game->is_orig_style() && U6DrvBlock::on())            // [U6 orig] plan 115a: 0x128E1 for a clock in view, then the rain's own bytes
+	{
+		uint16 cx, cy;
+		if(u6_latent_clock(cx, cy)) U6DrvBlock::flag(U6DrvBlock::BACK);
+	}
 	frame.sampled = true; // dry at this screen boundary stays dry for this display scope
 	if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) == 0) return;
 	if(game_type == NUVIE_GAME_U6) { U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_STORM); } // plan 113s S3c-1: 0x12A5B
+	U6DrvBlock::flag(U6DrvBlock::XOR); U6DrvBlock::flag(U6DrvBlock::BACK); // plan 115a
 	frame.points.reserve(100);
 	for(int i=0; i<100; ++i)
 	{
@@ -1871,6 +1878,7 @@ void MapWindow::drawRain()
 	{
 		U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_STORM); // plan 113s S3c-1: 0x12A5B
 		c = 100;
+		U6DrvBlock::flag(U6DrvBlock::XOR); U6DrvBlock::flag(U6DrvBlock::BACK); // plan 115a
 	}
 	else if(game->is_orig_style())
 		c = win_width * win_height;
@@ -1884,6 +1892,7 @@ void MapWindow::drawRain()
 		uint16 y;
 		if(frame) { x = frame->points[i].x; y = frame->points[i].y; }
 		else random_rain_point(x,y);
+		if(U6DrvBlock::on()) continue; // [U6 orig] plan 115a: plotted on the screen, under the map's copy
 
 		if(game->get_game_type() == NUVIE_GAME_U6)
 		{

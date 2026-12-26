@@ -120,6 +120,7 @@ void PortraitView::load_background(const char *f, uint8 lib_offset)
 
 void PortraitView::Display(bool full_redraw)
 {
+ U6DrvBlock::Panel as_printed(update_display); // plan 115a
 
  if(Game::get_game()->is_new_style() || Game::get_game()->is_original_plus_full_map())
    screen->fill(bg_color, area.x, area.y, area.w, area.h);

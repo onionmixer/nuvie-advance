@@ -21,6 +21,8 @@
  */
 
 #include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 #include "nuvieDefs.h"
 #include "U6Lzw.h"
 
@@ -40,6 +42,14 @@ bool Cu6mPlayer::load(const std::string &filename)
 	loaded = data != NULL;
 	driver.load(data, data ? size : 0);
 	free(data);
+	memcpy(own, driver.data() + U6MusicDriver::Stray::AT, sizeof own);
+	static const char *names[12] = { "ultima.m", "bootup.m", "intro.m", "create.m", "forest.m", "hornpipe.m", "engage.m",
+	                                 "stones.m", "dungeon.m", "brit.m", "gargoyle.m", "end.m" };
+	for(int i = 0; i < 12; i++)
+	{
+		const size_t n = strlen(names[i]);
+		if(filename.size() >= n && !strcasecmp(filename.c_str() + filename.size() - n, names[i])) number = i + 1;
+	}
 	rewind(0);
 	return true;
 }
@@ -47,12 +57,16 @@ bool Cu6mPlayer::load(const std::string &filename)
 /* [U6 orig] a song never ends: 0x0561 goes on at the loop's place */
 bool Cu6mPlayer::update()
 {
+	std::lock_guard<std::mutex> ticking(U6MusicDriver::ticking());
+	driver.take_stray(number);                           // plan 115a
+	if(driver.stale()) { driver.restore(own); driver.start(); } // (the bridge has stopped: nuvie's own music)
 	if(loaded) driver.tick();
 	return true;
 }
 
 void Cu6mPlayer::rewind(int subsong)
 {
+	driver.restore(own);
 	opl->init();
 	opl->write(1, 32);	// go to OPL2 mode
 	driver.start();

@@ -760,6 +760,7 @@ public:
     void drv_picture(int t);
     bool drv_animate(uint16 to, uint16 from);
     bool ref_poke(long lin, int v);
+    int ptr_hold = 0;                        // plan 115b: 1 the pointers' bytes are being written, 2 a tile table's among them
     bool ptr_put(int p, int k, int v);
     void ptrs_live();
     void tile_tables_make();
@@ -1293,6 +1294,11 @@ public:
         if(off + 1 < b4d50.size()) { b4d50[off] = w & 0xFF; b4d50[off + 1] = w >> 8; }
         else b4d50_beyond = true;                                          // past the buffer: other memory (not modelled)
     }
+    void buf4d50_put(uint32 off, uint8 v);                                 // plan 115a: a stray byte, into what is there: a song, a talk's script
+    void drv_stop(const char *why) { if(shadow) stop(why); }               // plan 115a
+    void song_after();                                                     // plan 115a: what the player reads behind a song
+    int song_after_of = 0, song_after_anim = 0;
+    bool b4d50_book = false;                                               // plan 115a: the text being printed is a book's
     int song_loaded() const { return song28c0; }
     const std::vector<uint8> &buf4d50() const { return b4d50; }
     bool buf4d50_known(uint32 off) const { return off < b4d50_known.size() && b4d50_known[off]; } // plan 109 §513 2b C3a

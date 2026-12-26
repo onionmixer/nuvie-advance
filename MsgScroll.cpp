@@ -81,6 +81,7 @@ void MsgText::copy(MsgText *msg_text)
  color = msg_text->color;
  zero_width_at = msg_text->zero_width_at;
  literal = msg_text->literal;
+ drv = msg_text->drv;
 }
 
 uint32 MsgText::length()
@@ -116,11 +117,18 @@ void MsgLine::append(MsgText *new_text)
 {
  MsgText *msg_text = NULL;
 
+ if(U6DrvBlock::on()) // [U6 orig] plan 115a: 0x148C6 for its characters
+   {
+    U6DrvBlock::text(new_text->color);
+    new_text->drv.reset(new U6DrvBlock::State(U6DrvBlock::now()));
+   }
+
  if(text.size() > 0)
     msg_text = text.back();
 
  if(msg_text && msg_text->font == new_text->font && msg_text->color == new_text->color
     && msg_text->zero_width_at == new_text->zero_width_at
+    && (msg_text->drv == new_text->drv || (msg_text->drv && new_text->drv && *msg_text->drv == *new_text->drv)) // plan 115a
     && new_text->s.length() == 1 && new_text->s[0] != ' ')
    msg_text->s.append(new_text->s);
  else
@@ -1377,6 +1385,7 @@ inline void MsgScroll::drawLine(Screen *screen, MsgLine *msg_line, uint16 line_y
  for(iter=msg_line->text.begin();iter != msg_line->text.end() ; iter++)
    {
     token = *iter;
+	U6DrvBlock::Replay as_printed(token->drv ? token->drv.get() : &U6DrvBlock::as_set()); // plan 115a
 	token->font->drawString(screen, token->s.c_str(), area.x + left_margin + total_length * 8, area.y+line_y*8, token->color, font_highlight_color); //FIX for hardcoded font height
 	total_length += token->length();
    }
@@ -1389,6 +1398,7 @@ void MsgScroll::clearCursor(uint16 x, uint16 y)
 
 void MsgScroll::drawCursor(uint16 x, uint16 y)
 {
+ U6DrvBlock::Replay live(NULL); // plan 115a: drawn now, also from a panel's Display
  uint8 cursor_color = input_mode ? get_input_font_color() : font_color;
 
  if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style())

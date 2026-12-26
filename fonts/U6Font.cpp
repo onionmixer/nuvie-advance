@@ -33,12 +33,16 @@
 #include "Screen.h"
 
 #include "U6Font.h"
+#include "Game.h"
+#include "U6ObjListBridge.h"
+#include "U6DrvBlock.h"
 
 U6Font::U6Font()
 {
  font_data = NULL;
  num_chars = 0;
  offset = 0;
+ u6_base = 0;
 }
 
 U6Font::~U6Font()
@@ -66,6 +70,24 @@ uint16 U6Font::drawChar(Screen *screen, uint8 char_num, uint16 x, uint16 y,
  uint16 i,j;
  unsigned char *font;
  uint16 pitch;
+
+ // [U6 orig] plan 115a: the colours' pointer is moved - the driver draws the whole cell with what its own block holds
+ if(U6DrvBlock::shown())
+   {
+    if(!U6DrvBlock::replay) U6DrvBlock::text(color);
+    const U6DrvBlock::Glyph g = U6DrvBlock::glyph(U6DrvBlock::replay ? *U6DrvBlock::replay : U6DrvBlock::now(), color);
+    for(i=0;i<8;i++)
+      {
+       const int row = g.fg == g.bg ? 0 : U6ObjListBridge::get()->ref_peek(g.font + 8 * (uint8)(u6_base + char_num) + i);
+       if(row < 0) { U6ObjListBridge::get()->drv_stop("the moved font pointer leads to memory nuvie does not know"); break; }
+       for(j=0;j<8;j++) buf[8*i+j] = (row & (0x80 >> j)) ? g.fg : g.bg;
+      }
+    if(i == 8)
+      {
+       screen->blit(x,y,buf,8,8,8,8,false,NULL);
+       return 8;
+      }
+   }
 
  memset(buf,0xff,64);
 

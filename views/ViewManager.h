@@ -1,6 +1,8 @@
 #ifndef __ViewManager_h__
 #define __ViewManager_h__
 
+#include "U6DrvBlock.h"
+
 /*
  *  ViewManager.h
  *  Nuvie
@@ -143,7 +145,7 @@ class ViewManager
  void u6_panel_raw(bool command); // plan 113s S3c-2c
  void u6_status_number(bool command, bool doll = true); // (doll false: 0x13A67's 0x16125(1) alone - no 0x1DB44, the snapshot kept)
  // [U6 orig] plan 109 §513 2b-1: ds:033A (redraw the status panel) and its consumer 0x13A67
- void u6_set_033a() { if(game_type == NUVIE_GAME_U6) u6_033a = 1; }
+ void u6_set_033a() { if(game_type == NUVIE_GAME_U6) { u6_033a = 1; U6DrvBlock::panel_due(true, true); } } // (plan 115a: the original draws it before the next wait)
  void u6_clear_033a() { u6_033a = 0; } // plan 109 §513 W6-1b-1b-i: 0x13AE0 after a nested 0x2F969 returns
  void u6_over_prepare(View *v); // plan 109 §513 W6-1b-1b-i / 2a': 0x13A67 inside the Look wait - v's panel state, as u6_panel_refresh / set_current_view
  // [U6 orig] plan 109 §513 W6-1b-1b-i: ds:04C0 apart from the drawn panel - 0x2F969's end restores 04C0 and leaves the
@@ -192,14 +194,15 @@ class ViewManager
  struct U6PanelText {
    // 17 columns of the window plus the 18th: 0x15592 draws at column 17 (screen column 0x16 + 17 = 39) before it wraps
    uint8 ch[12][18]; bool garg[12][18];
+   uint16 look[12][18]; // plan 115a: the look a cell was printed with (U6DrvBlock::look; 0 the plain one)
    uint8 cc[12][18]; uint8 bcol[40]; uint8 fg; // plan 109 §513 W4: the colour per cell / per buffered char (ds:B67A) and [6]
    int col, row;
    uint8 buf[40]; bool bgarg[40]; int len057a, start057b; bool word057c;
    bool cap_next, garg_mode;
    U6PanelText() { clear_cells(); col = row = 0; len057a = start057b = 0; word057c = false; cap_next = garg_mode = false; fg = 0x48;
                    for(int i = 0; i < 40; i++) bcol[i] = 0x48; }
-   void clear_cells() { for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { ch[r][c] = 0; garg[r][c] = false; cc[r][c] = 0x48; } }
-   void draw_buf(int from, int to) { for(int i = from; i < to && i < 17; i++) if(i >= 0) { ch[row][i] = buf[i]; garg[row][i] = bgarg[i]; cc[row][i] = bcol[i]; } }
+   void clear_cells() { for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { ch[r][c] = 0; garg[r][c] = false; cc[r][c] = 0x48; look[r][c] = 0; } }
+   void draw_buf(int from, int to) { for(int i = from; i < to && i < 17; i++) if(i >= 0) { ch[row][i] = buf[i]; garg[row][i] = bgarg[i]; cc[row][i] = bcol[i]; look[row][i] = U6DrvBlock::printed(bcol[i]); } }
    void put(int c);                 // 0x1753A with [8] 0x01 (a negative c: the flush)
    void cursor(int r, int c) { put(-1); col = c; row = r; put(-1); } // 0x174CF (no clamp needed for the seeds)
  } u6_ptext;

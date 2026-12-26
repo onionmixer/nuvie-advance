@@ -332,6 +332,7 @@ void PartyView::drag_perform_drop(int x, int y, int message, void *data)
 
 void PartyView::Display(bool full_redraw)
 {
+ U6DrvBlock::Panel as_printed(update_display); // plan 115a
 
  if(full_redraw || update_display || MD || Game::get_game()->is_original_plus_full_map())
   {

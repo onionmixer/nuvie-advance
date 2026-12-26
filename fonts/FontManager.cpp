@@ -110,6 +110,7 @@ bool FontManager::initU6()
  // runic & gargoyle font
  font = new U6Font();
  font->init(&font_data[128 * 8], 128, 0);
+ font->u6_set_base(128);
  fonts.push_back(font);
  num_fonts++;
 

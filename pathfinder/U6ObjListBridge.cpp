@@ -1,5 +1,6 @@
 /* [U6 orig] Shadow bridge between nuvie and the original object-list model - see U6ObjListBridge.h and
  * docs/plan/28 §12.3. */
+#include <deque>
 #include <cstdio>
 #include <cassert>
 #include <cstdlib>
@@ -50,6 +51,9 @@
 #include "U6Drawbridge.h"
 #include "U6DirtyRect.h"
 #include "U6PastDS.h"
+#include "U6DrvBlock.h"
+#include "Converse.h"
+#include "U6MusicDriver.h"
 #include "SpellView.h"
 #include "U6SilverHorn.h"
 #include "U6ObjectDamage.h"
@@ -246,7 +250,12 @@ void U6ObjListBridge::stop(const std::string &why)
     if(m && m->desc_ring) u6_hang("list", m->ring_site ? m->ring_site : "0x1B1EE");    // [U6 orig] plan 112o: a walk up a ring of parent words
     inactive_pending = m->dat17b0;
     shadow = false;
-    if(U6MusicDriver::code().altered) U6MusicDriver::code().reset();   // plan 113s S3c-4: nuvie's own music goes on
+    {
+        std::lock_guard<std::mutex> ticking(U6MusicDriver::ticking());
+        U6MusicDriver::Code &c = U6MusicDriver::code();
+        if(c.altered || c.hurt || c.ends || c.end || U6MusicDriver::stray().v[0] >= 0) c.reset();   // plan 113s S3c-4: nuvie's own music goes on
+        U6MusicDriver::stray().clear(0);                               // (plan 115a)
+    }
     reason = why;
     if(Game::get_game() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && sched_live_on() && Game::get_game()->get_actor_manager())
     {   // plan 109 S6f-3: nuvie's own schedules follow; their indices now (the Lua getters read them), the worktypes at
@@ -2208,6 +2217,174 @@ void U6ObjListBridge::buf4d50_write(const uint8 *p, size_t n, bool raw_known)
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST shared buffer: %d bytes loaded\n", (int)n);
 }
 
+// [U6 orig] plan 115a: the shared buffer holds one of a song (28C0), a talk's script, a book's text
+void U6ObjListBridge::buf4d50_put(uint32 off, uint8 v)
+{
+    if(off >= b4d50.size()) return;
+    b4d50[off] = v;
+    Game *g = Game::get_game();
+    if(song28c0) U6MusicDriver::stray().put(off, v);
+    else if(g->get_converse()) g->get_converse()->u6_script_put(off, v);
+    // (a page break's wait inside a book: nuvie has the rest of the text already)
+    if(b4d50_book && g->get_scroll()->is_holding_buffer_empty()) b4d50_book = false;
+    if(b4d50_book && off > 101) drv_stop("a book's bytes change while its page waits (not followed)");
+}
+
+// ---- plan 115a: the picture driver's parameter block (U6DrvBlock.h) --------------------------------------------------
+namespace U6DrvBlock {
+
+enum { REF_DRV = 0x45AA0, REF_4D50 = 0x55998, REF_DS = 0x35A90 };
+const State *replay = NULL;
+static std::map<int, uint8> loose;                      // y * 320 + x
+static State &block()
+{
+    static State s = as_set();
+    return s;
+}
+
+const State &as_set()
+{
+    static const State s = { 0x52, 0x45AA, { 0, 0, 0, 0, 0, 0, 0x00, 0x00, 0x9E, 0x49, 0x48, 0x31, 0, 0, 0, 0 } };
+    return s;
+}
+
+bool State::operator==(const State &o) const { return off == o.off && seg == o.seg && !memcmp(cs, o.cs, SIZE); }
+
+State now()
+{
+    block().off = U6PastDS::drv_off(); block().seg = U6Ambient::past_distance()[0];
+    return block();
+}
+
+bool on()
+{
+    if(U6PastDS::drv_off() == 0x52 && U6Ambient::past_distance()[0] == 0x45AA) return false;
+    Game *g = Game::get_game();
+    return g && g->get_game_type() == NUVIE_GAME_U6 && g->is_orig_style() && U6ObjListBridge::get()->active();
+}
+
+static void block_put(State &s, uint32 lin, uint8 v) { if(lin >= REF_DRV + AT && lin < REF_DRV + AT + SIZE) s.cs[lin - REF_DRV - AT] = v; }
+static uint32 where(const State &s, int n) { return ((uint32)s.seg << 4) + (uint16)(s.off + n); }
+
+bool dec(uint16_t a)
+{
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    if(!Game::get_game()->is_orig_style() || vm->u6_text_pair_frozen()) return false;
+    now();
+    if(a == 0xECC7) U6Ambient::past_distance()[0] -= 0x100;
+    else U6PastDS::drv_off() = a == 0xECC4 ? (U6PastDS::drv_off() & 0xFF00) | ((U6PastDS::drv_off() - 1) & 0xFF) : (uint16)(U6PastDS::drv_off() - 0x100);
+    return true;
+}
+
+void put(int n, uint8_t v)
+{
+    if(!on()) return;
+    const uint32 lin = where(now(), n);
+    if(lin >= REF_DRV + AT && lin < REF_DRV + AT + SIZE)
+    {
+        block_put(block(), lin, v);
+        if(v && (lin == REF_DRV + AT + XOR || lin == REF_DRV + AT + BACK)) U6ObjListBridge::get()->drv_stop("the picture driver's own flags are set by another field (not followed)");
+    }
+    else if(lin >= REF_4D50 && lin < REF_4D50 + 0x2800) U6ObjListBridge::get()->buf4d50_put(lin - REF_4D50, v);
+    else if(lin >= REF_DS + 0xEE96 && lin <= REF_DS + U6PastDS::LAST) U6PastDS::write((uint16)(lin - REF_DS), v);
+    else U6ObjListBridge::get()->drv_stop("the picture driver's block pointer leads to other memory (not followed)");
+}
+
+void text(uint8_t colour) { put(BG, 0x31); put(FG, colour); }
+
+Glyph glyph(const State &s, uint8_t colour)
+{
+    State t = s;
+    block_put(t, where(t, BG), 0x31); block_put(t, where(t, FG), colour);
+    const Glyph g = { ((long)(t.cs[FONT + 2] | t.cs[FONT + 3] << 8) << 4) + (t.cs[FONT] | t.cs[FONT + 1] << 8), t.cs[FG], t.cs[BG] };
+    return g;
+}
+
+static std::deque<State> looks;                         // (a deque: a look keeps its address)
+static int panel_look[2] = { 0, 0 };
+static bool panel_new[2] = { false, false }, panel_repeat = false;
+
+int look_now()
+{
+    if(looks.empty()) looks.push_back(as_set());
+    if(!on()) return 0;
+    const State s = now();
+    for(size_t i = 0; i < looks.size(); i++) if(looks[i] == s) return (int)i;
+    looks.push_back(s);
+    return (int)looks.size() - 1;
+}
+
+const State &look(int id) { return id > 0 && id < (int)looks.size() ? looks[id] : as_set(); }
+
+int printed(uint8_t colour)
+{
+    if(replay) { for(size_t i = 0; i < looks.size(); i++) if(looks[i] == *replay) return (int)i; return 0; }
+    text(colour);
+    return look_now();
+}
+
+void panel_due(bool panel, bool parts) { panel_new[0] |= panel; panel_new[1] |= parts; }
+
+void panel_again() { panel_repeat = true; }
+
+static int panel_depth = 0;
+static bool panel_fresh = false;
+Panel::~Panel() { replay = was; if(kind == 0) --panel_depth; }
+
+Panel::Panel(bool fresh, int what) : was(replay), kind(what)
+{
+    if(what == 0 && panel_depth++ > 0)                    // a view drawn inside another one's: as that one
+    {
+        replay = panel_fresh ? NULL : &look(panel_look[0]);
+        return;
+    }
+    if(what == 0) { if(panel_repeat) fresh = false; panel_repeat = false; }
+    if(what == 0) panel_fresh = fresh || panel_new[0];
+    if(fresh || panel_new[what]) { panel_new[what] = false; panel_look[what] = look_now(); replay = NULL; }
+    else replay = &look(panel_look[what]);
+}
+
+void dot(int x, int y, uint8_t colour) { loose[y * 320 + x] = colour; }
+
+void erase(int x0, int y0, int x1, int y1)
+{
+    for(std::map<int, uint8>::iterator i = loose.begin(); i != loose.end(); )
+    {
+        const int x = i->first % 320, y = i->first / 320;
+        if(x >= x0 && x <= x1 && y >= y0 && y <= y1) loose.erase(i++); else ++i;
+    }
+}
+
+void draw(Screen *s)
+{
+    U6ObjListBridge::get()->song_after();
+    if(loose.empty() || !on()) return;
+    const int x_off = Game::get_game()->get_game_x_offset(), y_off = Game::get_game()->get_game_y_offset();
+    for(std::map<int, uint8>::const_iterator i = loose.begin(); i != loose.end(); ++i) s->put_pixel(i->second, x_off + i->first % 320, y_off + i->first / 320);
+    s->update(x_off, y_off, 169, 169);
+}
+}
+
+// [U6 orig] plan 115a: "81 01 48 31" in stones.m / dungeon.m sends the player to the segment's offset 0x3150: behind the shared buffer
+// lie the map tiles' pictures, up to the segment's end (animated: once a step)
+void U6ObjListBridge::song_after()
+{
+    U6MusicDriver::Stray &t = U6MusicDriver::stray();
+    if(!shadow || song28c0 == 0 || t.song != song28c0 || t.v[0] < 0 || (song_after_of == song28c0 && song_after_anim == (int)anim_counter())) return;
+    U6MusicDriver::Code &c = U6MusicDriver::code();
+    if(song_after_of == 0 && !c.altered)                  // (an instrument's number leads into the driver's own code, too)
+        for(int i = U6MusicDriver::CODE; i < U6MusicDriver::SIZE; i++) { const int v = ref_peek(0x49090 + i); if(v >= 0 && c.b[i] == 0) c.b[i] = (uint8)v; }
+    song_after_of = song28c0; song_after_anim = (int)anim_counter();
+    std::vector<uint8> b(0x10000);
+    for(size_t i = 0; i < b.size(); i++)
+    {
+        const int v = i >= 8 && i - 8 < b4d50.size() ? b4d50[i - 8] : ref_peek(U6DrvBlock::REF_4D50 - 8 + (long)i);
+        if(v < 0) { drv_stop("the song goes on in memory nuvie does not know"); return; }
+        b[i] = (uint8)v;
+    }
+    t.set_after(b, song28c0);
+}
+
 void U6ObjListBridge::book_load(int quality)
 {
     std::vector<uint8> bk;
@@ -2230,7 +2407,12 @@ void U6ObjListBridge::song_request(int n)
     SoundManager *sm = Game::get_game()->get_sound_manager();
     if(!sm || n == song28c0) return;
     if(snd_driver_bad && (song28c0 != 0 || (n > 0 && n <= 12 && sm->is_audio_enabled()))) driver_dies(true); // (3773A.c 9, 21)
-    if(song28c0 != 0) song28c0 = 0;
+    if(U6MusicDriver::code().ends && (song28c0 != 0 || (n > 0 && n <= 12 && sm->is_audio_enabled())))
+    {   // plan 115a: 0x3773A's stop / start of the driver
+        static const CodeFate own = { 0x49090, 0, CodeFate::PORT, "U6ADLIB.DRV 0x01C6..0x0256", "the song led past its end has overwritten the driver's start / stop" };
+        code_end(&own); return;
+    }
+    if(song28c0 != 0) { std::lock_guard<std::mutex> ticking(U6MusicDriver::ticking()); song28c0 = 0; U6MusicDriver::stray().clear(0); }
     if(n <= 0 || n > 12 || !sm->is_audio_enabled()) return;
     std::vector<uint8> raw;
     if(!read_game_file(names[n - 1], raw) || raw.empty()) { b4d50_known.assign(0x2800, 0); return; }   // unknown from now on
@@ -2240,6 +2422,7 @@ void U6ObjListBridge::song_request(int n)
     buf4d50_write(d, len);
     free(d);
     song28c0 = n;
+    U6MusicDriver::stray().clear(n); song_after_of = 0;
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST song %d (%s) loaded\n", n, names[n - 1]);
 }
 
@@ -2258,7 +2441,7 @@ bool U6ObjListBridge::ebbe_dec(int rec)
     if(rec < 0) { SpellView *sv = vm->get_spell_view(); if(sv) { v = sv->u6_cell_spell(7); sv->u6_ebbd_dec(); } w = "EBB6[7]"; }
     else if(a == 0xECB6 || a == 0xECB7) { snd_driver_bad = true; w = "the sound driver's segment"; }
     else if(a == 0xECBA || a == 0xECBB || a == 0xECC6) { dies = true; w = "the picture driver's segment"; }
-    else if(a == 0xECC4 || a == 0xECC5 || a == 0xECC7) w = "stop: the text colours' pointer (recorded)";
+    else if(a == 0xECC4 || a == 0xECC5 || a == 0xECC7) w = U6DrvBlock::dec(a) ? "the picture driver's block (plan 115a)" : "stop: the picture driver's block (recorded)";
     else if(n >= 0x4F0 && n <= 0x4FF)                    // (EBE9, EBF5, EBF7)
     {
         v = vm->u6_e6f9_n_read(n);
@@ -10815,10 +10998,15 @@ void U6ObjListBridge::f4e_taken()
         fprintf(stderr, "U6OBJLIST a block read took record -1 %d times: ds:A0AA %02x, 6825 %02x %02x %02x, 3546 %04x, 4EE2 %04x\n", m->m1_taken, m->astat[0xFF],
                 m->m1_pos[0], m->m1_pos[1], m->m1_pos[2], m->m1_objw & 0xFFFF, m->m1_qty & 0xFFFF);
     m->m1_taken = 0;
+    ptr_hold = 1;                                        // plan 115b: one copy in the original, no table read before its end
     ds_put(0xA0AA, m->astat[0xFF]);
     for(int k = 0; k < 3 && shadow; k++) ds_put(0x6825 + k, m->m1_pos[k]);
     for(int k = 0; k < 2 && shadow; k++) ds_put(0x3546 + k, (m->m1_objw >> (8 * k)) & 0xFF);
     m->qty_neg = (uint16_t)m->m1_qty;
+    const bool due = ptr_hold == 2;
+    ptr_hold = 0;
+    ptrs_live();
+    if(due && shadow) tile_tables_make();
 }
 
 bool U6ObjListBridge::cut_no_pred(Actor *a)
@@ -16999,6 +17187,7 @@ void U6ObjListBridge::scr_snapshot()
     scr_ds = view_ds; scr_gen = model_generation; scr_counter = anim_counter(); scr_corner = bb_corner();
     scr_cursor = mw->u6_cursor_drawn(scr_cx, scr_cy);
     scr_rain.clear();
+    if(!U6DrvBlock::on())                                // (plan 115a: its points are not in the picture)
     scr_rain_ok = Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) == 0 || mw->u6_rain_points(scr_rain);
     scr_buf.clear();                                      // (drawn when a byte is asked for)
 }
@@ -17039,6 +17228,7 @@ int U6ObjListBridge::scr_peek(long lin)
     }
     if(x >= 8 && x <= 167 && y >= 8 && y <= 167)
         return scr_make() && scr_known[y * U6BackBuffer::W + x] ? scr_buf[y * U6BackBuffer::W + x] : -1;
+    if(U6DrvBlock::on() && (x < 8 || x == 168 || y == 168 || (text && U6DrvBlock::glyph(U6DrvBlock::now(), 0x48).fg != 0x48))) return -1;   // plan 115a
     if(text) return drv_load() ? (ch && (drv_peek(0x3F40 + 8 * (ch & 0x7F) + ((y - 112) & 7)) >> (7 - (x & 7)) & 1) ? 0x48 : 0x31) : -1;
     if(U6PartyPanel::in(x, y)) return covered ? panel_shown(x, y) : panel_pixel(x, y);  // plan 113n / 113q
     if(x < 8 || x >= 313 || (x >= 168 && y < 112) || (y >= 112 && y < 168 && (x < 176 || x == 312))) return 0;
@@ -17075,6 +17265,7 @@ void U6ObjListBridge::panel_take()
     if(v->needs_redraw())
     {
         panel_drawing = true; v->Display(false); panel_drawing = false;
+        U6DrvBlock::panel_again();                         // plan 115a
         v->Redraw();                                       // (again in its frame: the mouse cursor's saved background is older)
     }
     panel_img.resize(U6PartyPanel::W * U6PartyPanel::H);
@@ -17134,7 +17325,7 @@ void U6ObjListBridge::panel_drawn(bool party_list)
         const int hp = ds_get(0x66E4 + a), st = ac->get_status_flags();   // (the model's copy can lag behind the poison)
         char s[16]; snprintf(s, sizeof(s), "%3d\n", hp);
         t.cursor(i * 2 + 2, 0xE);
-        t.fg = vm->u6_text_pair_frozen() ? 0x48 : st & 8 ? 0x0A : hp < 10 ? 0x0C : 0x48;    // ds:2A4C, ds:2A4A, ds:2A56
+        t.fg = vm->u6_text_pair_frozen() || U6DrvBlock::on() ? 0x48 : st & 8 ? 0x0A : hp < 10 ? 0x0C : 0x48;    // ds:2A4C, ds:2A4A, ds:2A56
         for(const char *p = s; *p; p++) t.put((uint8)*p);
         t.fg = 0x48;
         t.cursor(i * 2 + 3, 3);
@@ -17218,7 +17409,7 @@ void U6ObjListBridge::panel_hit(int a)
     const bool look = panel_look(true);                  // plan 113q: (04C0 == 0x91 is all it asks)
     if(!look && (!panel.ok || panel_gen != model_generation || !Game::get_game()->get_view_manager()->u6_party_panel_shown())) return;
     const int top = Game::get_game()->get_view_manager()->get_party_view()->u6_row_offset() & 0xFF, n = ds_get(0x8E50), hp = ds_get(0x66E4 + a);
-    const bool poison = Game::get_game()->get_actor_manager()->get_actor((uint8)a)->is_poisoned(), frozen = Game::get_game()->get_view_manager()->u6_text_pair_frozen();
+    const bool poison = Game::get_game()->get_actor_manager()->get_actor((uint8)a)->is_poisoned(), frozen = Game::get_game()->get_view_manager()->u6_text_pair_frozen() || U6DrvBlock::on();
     for(int k = top; k < n && k < top + 5; k++)
         if(ds_get(0x3533 + k) == a)
         {
@@ -17234,7 +17425,7 @@ void U6ObjListBridge::panel_hit(int a)
             ViewManager *vm = Game::get_game()->get_view_manager();
             for(int i = 0; i < 3; i++) vm->u6_ptext.ch[r][14 + i] = vm->u6_ptext_under.ch[r][14 + i] = 0;   // (a text there is printed over)
             if(look)                                       // (over the portrait nuvie's own list does not print them)
-                for(int i = 0; i < 3; i++) { vm->u6_ptext.ch[r][14 + i] = (uint8)s[i]; vm->u6_ptext.garg[r][14 + i] = false; vm->u6_ptext.cc[r][14 + i] = panel.col[r][14 + i]; }
+                for(int i = 0; i < 3; i++) { vm->u6_ptext.ch[r][14 + i] = (uint8)s[i]; vm->u6_ptext.garg[r][14 + i] = false; vm->u6_ptext.cc[r][14 + i] = panel.col[r][14 + i]; vm->u6_ptext.look[r][14 + i] = U6DrvBlock::printed(panel.col[r][14 + i]); }
         }
 }
 
@@ -17466,6 +17657,7 @@ bool U6ObjListBridge::ptr_put(int p, int k, int v)
     w = (uint16)((k & 1) ? (w & 0xFF) | (v << 8) : (w & 0xFF00) | v);
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST table pointer ds:%04X is now %04X:%04X (%05lX)\n", tp_at[p], tp[p].seg, tp[p].off, ref_lin(p, 0));
+    if(ptr_hold) { if(p == TP_BT || p == TP_F1 || p == TP_F3) ptr_hold = 2; return true; }
     ptrs_live();
     if(p == TP_BT || p == TP_F1 || p == TP_F3) { tile_tables_make(); return shadow; }
     return true;                                         // (TP_VW: files_moved)

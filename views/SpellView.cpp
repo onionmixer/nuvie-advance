@@ -351,6 +351,7 @@ sint16 SpellView::u6_enter(sint16 saved)
 
 void SpellView::Display(bool full_redraw)
 {
+ U6DrvBlock::Panel as_printed(update_display); // plan 115a
  const bool u6_od = u6_overdraw != 0 && Game::get_game()->get_game_type() == NUVIE_GAME_U6;
  if(full_redraw || update_display)
    {

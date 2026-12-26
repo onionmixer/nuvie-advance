@@ -24,6 +24,7 @@
 #include "MsgScroll.h"
 #include "Player.h"
 #include "U6ObjListBridge.h"
+#include "U6DrvBlock.h"
 #include "U6UseCode.h"
 
 #include <cassert>
@@ -2159,6 +2160,12 @@ void XorEffect::init_effect()
     capture_installed=true;
     capture_generation=map_window->get_overlay_generation();
 
+    if(U6DrvBlock::on() && game->get_game_type()==NUVIE_GAME_U6)
+    {   // [U6 orig] plan 115a: 0x21145's square 8..168 is drawn on the screen, plain; the map's copy covers all but its last lines
+        U6DrvBlock::flag(U6DrvBlock::BACK); U6DrvBlock::flag(U6DrvBlock::XOR);
+        for(int i = 8; i <= 168; i++) { U6DrvBlock::dot(168, i, 0xd); U6DrvBlock::dot(i, 168, 0xd); }
+    }
+    else
     xor_capture(0xd); // changes black to pink
     if(!defunct) start_timer(length);
 }
@@ -2459,6 +2466,12 @@ void PeerEffect::init_effect()
     map_window->set_overlay_level(MAP_OVERLAY_DEFAULT);
     map_window->set_overlay(overlay);
     assert(overlay->w%PEER_TILEW == 0); // overlay must be a multiple of tile size
+    if(game->get_game_type() == NUVIE_GAME_U6 && U6DrvBlock::on())
+    {   // [U6 orig] plan 115a: the view is plotted on the screen and the back buffer, the map as it was, copied over it
+        U6ObjListBridge::get()->code_run(U6RefCode::H_PEER);
+        U6DrvBlock::flag(U6DrvBlock::BACK);
+        return;
+    }
     SDL_FillRect(overlay, NULL, 0);
     
     if(game->get_game_type() == NUVIE_GAME_U6)

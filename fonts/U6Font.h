@@ -36,6 +36,7 @@ class U6Font : public Font
 {
 private:
   unsigned char *font_data;
+  uint8 u6_base; // plan 115a: the first character's number in the original's font (0, runes 128)
 
  public:
 
@@ -44,6 +45,7 @@ private:
 
    bool init(unsigned char *data, uint16 num_chars, uint16 char_offset);
 
+   void u6_set_base(uint8 b) { u6_base = b; }
    uint16 getCharWidth(uint8 c) { return 8; }
    void u6_poke(int at, uint8 v) { if(at < num_chars * 8) font_data[at] = v; } // plan 112s: a byte of the font in the original's memory
    uint16 getCharHeight() { return 8; }

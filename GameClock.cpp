@@ -29,6 +29,7 @@
 #include "Weather.h"
 #include "GameClock.h"
 #include "U6ObjListBridge.h"
+#include "U6DrvBlock.h"
 
 GameClock::GameClock(Configuration *cfg, nuvie_game_t type)
 {
@@ -220,6 +221,7 @@ void GameClock::advance_to_next_hour()
 
 void GameClock::inc_minute(uint16 amount)
 {
+ U6DrvBlock::erase(16, 168, 159, 168); // [U6 orig] plan 115a: a turn's end draws the sky's strip
  minute += amount;
 
  if(minute >= 60)

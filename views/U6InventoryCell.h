@@ -10,6 +10,7 @@
 #include "nuvieDefs.h"
 class Obj;
 #include "Screen.h"
+#include "U6DrvBlock.h"
 
 namespace U6InvCell
 {
@@ -28,12 +29,18 @@ inline uint16 glyph(int i, uint16 window)
     return i < 26 ? GLYPH[i] : 0;   // (an index past the table - a key quality above 16 - is not drawn: none in the data)
 }
 
-inline void draw_glyph(Screen *s, uint16 x, uint16 y, uint16 w, uint8 colour)
+// a glyph at x (0..15) of the cell cx, cy, its rows from 11 on
+inline void draw_glyph(Screen *s, uint16 cx, uint16 cy, uint16 x, uint16 w, uint8 colour)
 {
+    // [U6 orig] plan 115a: 0x15250 plots into the back buffer and copies the cell; with the block's pointer moved the points go to
+    // the same place of the screen, which the map covers from x = 8 on
+    const bool live = !U6DrvBlock::replay, loose = U6DrvBlock::shown();
+    if(live) U6DrvBlock::flag(U6DrvBlock::BACK);
     for(int row = 0; row < 5; row++)
         for(int col = 0; col < 3; col++)
         {
-            if(w & 0x8000) s->put_pixel(colour, x + col, y + row);
+            if((w & 0x8000) && !loose) s->put_pixel(colour, cx + x + col, cy + 11 + row);
+            else if((w & 0x8000) && live && x + col < 8) U6DrvBlock::dot(x + col, 11 + row, colour);
             w <<= 1;
         }
 }
@@ -49,7 +56,7 @@ inline void draw_qty(Screen *s, uint16 cx, uint16 cy, uint16 q, uint8 colour, ui
     for(int k = 0; k < n; k++)
     {
         int d = v % 10;                   // (C++ truncates toward zero, as IDIV)
-        draw_glyph(s, cx + DIGIT_X[(n - 1) * 4 + k], cy + 11, glyph(d, window), colour);
+        draw_glyph(s, cx, cy, DIGIT_X[(n - 1) * 4 + k], glyph(d, window), colour);
         v = (sint16)(v / 10);
     }
 }

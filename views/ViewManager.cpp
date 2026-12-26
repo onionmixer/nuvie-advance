@@ -61,6 +61,7 @@
 #include "FontManager.h"
 #include "GamePalette.h"
 #include "Font.h"
+#include "U6DrvBlock.h"
 #include "U6ObjListBridge.h"
 #include "ActorManager.h"
 
@@ -260,6 +261,7 @@ bool ViewManager::set_current_view(View *view)
     u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag());
     inventory_view->get_inventory_widget()->u6_drop_drawn(); // (plan 114c)
    }
+ U6DrvBlock::panel_due(true, true); // plan 115a: another panel, not the last one drawn again
  view->Redraw();
  gui->Display();
  u6_status_number(false); // [U6 orig] 0x171C3 sets ds:033A: 0x13A67 prints the new panel (plan 109i-39b2)
@@ -342,7 +344,7 @@ void ViewManager::set_portrait_mode(Actor *actor, const char *name)
    if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
      {
       u6_ptext_seed_look(name); // plan 109 §513 C3-1b stage 3b: 0x2F969 drew its panel and the name in 0xB6BE
-      u6_033a = 1;              // [U6 orig] W6-1b-1b-i: its panel drawn, 033A + 1 before the wait (2F969.c 81-107)
+      u6_set_033a();              // [U6 orig] W6-1b-1b-i: its panel drawn, 033A + 1 before the wait (2F969.c 81-107)
       u6_look_prev = u6_prev;
       portrait_view->u6_clear_overlays(); // (a new panel)
      }
@@ -1588,7 +1590,7 @@ void ViewManager::u6_033a_if_shown(Actor *holder)
  // plan 109 §513 3e: roster[04B3] - the inventory view's member, not the widget's actor (E70D's while it is shown)
  if(game_type == NUVIE_GAME_U6 && holder && current_view != NULL && current_view == (View *)inventory_view
     && party && party->get_actor(inventory_view->get_party_member_num()) == holder)
-   u6_033a = 1;
+   u6_set_033a();
 }
 
 /* [U6 orig] plan 109 §513 2b-1: 0x13A67 at the command loop's top (13C64.c:13-14): with ds:033A set the panel of ds:04C0
@@ -1606,6 +1608,8 @@ void ViewManager::u6_panel_refresh()
  struct U6Take { ~U6Take() { U6ObjListBridge::get()->panel_take(); } } u6_take; // plan 113q: the panel as drawn here (with the cursor's pixel)
  // [U6 orig] 0x13ADB: 0x16125(1) after the panel's draw - the cursor's pixel with 0492 2 (4b-3q3)
  struct U6Pixel { ~U6Pixel() { Event *e = Game::get_game()->get_event(); if(e->u6_focus2()) e->u6_panel_pixel(); } } u6_pixel;
+ // plan 115a: the original ran this right after the 033A + 1 (u6_set_033a), not before this command
+ struct U6Again { View *v; bool was; ~U6Again() { if(v && !was && v->needs_redraw()) U6DrvBlock::panel_again(); } } u6_again = { u6_v, u6_v && u6_v->needs_redraw() };
  if(u6_oob >= 0 && game_type == NUVIE_GAME_U6) // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x13A67 (033A) 04B3 = 2CC3 >= 0 (13A67.c 9-12)
    {
     sint8 solo = Game::get_game()->get_player()->u6_solo_member();
@@ -1781,6 +1785,7 @@ void ViewManager::u6_show_1e2b5_root()
       {
        if(e70d0 != 0 && n == 0x5CB)
          {
+          if(U6DrvBlock::on()) { U6ObjListBridge::get()->drv_stop("the moved block pointer's low byte is cleared (not followed)"); return; } // plan 115a
           // [U6 orig] plan 109 §513 R2b-2b3a: the store 0x1E435 writes ECC4 lo := 0 - the driver's parameter block pointer
           // 45AA:0052 -> 45AA:0000 (its jump table); 0x1DF45 then draws as usual until the first plot through entry 9 (its rel16 now
           // the colours 48 / 31: 45AA:3154, an endless loop - r2b2/b3/ecc4q). Without such a plot on the page the refresh ends
@@ -2068,13 +2073,13 @@ void ViewManager::u6_ptext_seed_1df45()
        { int r = (y - 8) / 8, c = (x - 176) / 8; if(r >= 0 && r < 12 && c >= 0 && c < 18) u6_ptext.ch[r][c] = u6_ptext_under.ch[r][c] = 0; }
  InventoryWidget *w = inventory_view ? inventory_view->get_inventory_widget() : NULL;
  char e[16], i[16];
- uint8 keep[12][18]; bool keepg[12][18];
- for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { keep[r][c] = u6_ptext.ch[r][c]; keepg[r][c] = u6_ptext.garg[r][c]; }
+ uint8 keep[12][18]; bool keepg[12][18]; uint16 keepl[12][18];
+ for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { keep[r][c] = u6_ptext.ch[r][c]; keepg[r][c] = u6_ptext.garg[r][c]; keepl[r][c] = u6_ptext.look[r][c]; }
  u6_ptext.cursor(9, 0xB);
  if(w && w->get_actor() && u6_weight_strings(w->get_actor(), e, i, sizeof(e), true))
    for(const char *p = i + 2; *p; p++) u6_ptext.put((uint8)*p); // the I: number, as 0x17C83 prints it (a 7-digit one wraps)
  u6_ptext.put(-1);
- for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { u6_ptext.ch[r][c] = keep[r][c]; u6_ptext.garg[r][c] = keepg[r][c]; } // (its own drawing)
+ for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { u6_ptext.ch[r][c] = keep[r][c]; u6_ptext.garg[r][c] = keepg[r][c]; u6_ptext.look[r][c] = keepl[r][c]; } // (its own drawing)
 }
 
 void ViewManager::u6_ptext_replay(int r, int c, const std::string &s)
@@ -2082,8 +2087,8 @@ void ViewManager::u6_ptext_replay(int r, int c, const std::string &s)
  // the panel's own print: the cells it writes are its opaque cells (no overlay there any more), the others keep theirs.
  // A pending diverted line is flushed first (0x17494 / 0x174CF flush into the current window before the panel prints)
  u6_ptext.put(-1);
- uint8 keep[12][18]; bool keepg[12][18];
- for(int y = 0; y < 12; y++) for(int x = 0; x < 18; x++) { keep[y][x] = u6_ptext.ch[y][x]; keepg[y][x] = u6_ptext.garg[y][x]; u6_ptext.ch[y][x] = 0; }
+ uint8 keep[12][18]; bool keepg[12][18]; uint16 keepl[12][18];
+ for(int y = 0; y < 12; y++) for(int x = 0; x < 18; x++) { keep[y][x] = u6_ptext.ch[y][x]; keepg[y][x] = u6_ptext.garg[y][x]; keepl[y][x] = u6_ptext.look[y][x]; u6_ptext.ch[y][x] = 0; }
  u6_ptext.cursor(r, c);
  for(size_t k = 0; k < s.size(); k++) u6_ptext.put((uint8)s[k]);
  u6_ptext.put(-1);
@@ -2091,7 +2096,7 @@ void ViewManager::u6_ptext_replay(int r, int c, const std::string &s)
    {
     const bool written = u6_ptext.ch[y][x] != 0;
     if(written) u6_ptext_under.ch[y][x] = 0;
-    u6_ptext.ch[y][x] = written ? 0 : keep[y][x]; u6_ptext.garg[y][x] = written ? false : keepg[y][x];
+    u6_ptext.ch[y][x] = written ? 0 : keep[y][x]; u6_ptext.garg[y][x] = written ? false : keepg[y][x]; u6_ptext.look[y][x] = keepl[y][x];
    }
 }
 
@@ -2110,10 +2115,10 @@ void ViewManager::u6_ptext_echo(int c)
       { if(t.row != 0) { t.row--; t.col = w - 1; } }
     else
       t.col--;
-    t.ch[t.row][t.col] = 0x20; t.garg[t.row][t.col] = false;
+    t.ch[t.row][t.col] = 0x20; t.garg[t.row][t.col] = false; t.look[t.row][t.col] = U6DrvBlock::printed(0x48);
     return;
    }
- t.ch[t.row][t.col] = (uint8)c; t.garg[t.row][t.col] = false;
+ t.ch[t.row][t.col] = (uint8)c; t.garg[t.row][t.col] = false; t.look[t.row][t.col] = U6DrvBlock::printed(0x48);
  t.col++;
  if(t.col >= w)
    {
@@ -2134,7 +2139,7 @@ void ViewManager::u6_ptext_poll()
 void ViewManager::u6_ptext_key()
 {
  if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6PANELKEY\n"); // (test only)
- if(u6_ptext.col < 18) { u6_ptext.ch[u6_ptext.row][u6_ptext.col] = 0x20; u6_ptext.garg[u6_ptext.row][u6_ptext.col] = false; }
+ if(u6_ptext.col < 18) { u6_ptext.ch[u6_ptext.row][u6_ptext.col] = 0x20; u6_ptext.garg[u6_ptext.row][u6_ptext.col] = false; u6_ptext.look[u6_ptext.row][u6_ptext.col] = U6DrvBlock::printed(0x48); }
 }
 
 /* [U6 orig] plan 109 §513 4b-3o3: 0x17099 -> 0x16399 flushes the line (16399.c 19-21), then each 0x154AE (154AE.c 26-59): the
@@ -2146,7 +2151,7 @@ void ViewManager::u6_ptext_wait_cell()
  u6_ptext.put(-1);
  if(u6_ptext.col >= 17)
    u6_ptext.put(0);
- u6_ptext.ch[u6_ptext.row][u6_ptext.col] = 0x20; u6_ptext.garg[u6_ptext.row][u6_ptext.col] = false;
+ u6_ptext.ch[u6_ptext.row][u6_ptext.col] = 0x20; u6_ptext.garg[u6_ptext.row][u6_ptext.col] = false; u6_ptext.look[u6_ptext.row][u6_ptext.col] = U6DrvBlock::printed(0x48);
 }
 
 void ViewManager::u6_ptext_mode_fill()
@@ -2318,6 +2323,7 @@ void ViewManager::u6_fill_panel_margin(uint16 x1)
  if(game_type != NUVIE_GAME_U6 || !g->is_orig_style())
    return;
  Screen *s = g->get_screen();
+ if(!U6DrvBlock::replay) U6DrvBlock::erase(0xA8, 6, x1, 0x67); // plan 115a (nuvie draws a panel again where the original does not)
  const int x = 0xA8 + g->get_game_x_offset(), y = 6 + g->get_game_y_offset(), w = x1 - 0xA8 + 1, h = 0x67 - 6 + 1;
  s->fill(g->get_palette()->get_bg_color(), x, y, w, h);
  s->update(x, y, w, h);
@@ -2412,6 +2418,7 @@ void ViewManager::u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 
        {
         uint16 x = a.x + c * 8, y = a.y + r * 8;
         s->fill(bg, x, y, 8, 8);
+        U6DrvBlock::Replay as_printed(&U6DrvBlock::look(t.look[r][c])); // plan 115a
         font->drawChar(s, t.ch[r][c], x, y, t.cc[r][c]);
        }
 }
@@ -2527,7 +2534,7 @@ void ViewManager::u6_spell_page_over(SpellView *sv, Actor *who)
  for(int r = 0; r < 12; r++)
    for(int c = 0; c < 18; c++)
      if(u6_ptext.ch[r][c])
-       { u6_ptext_under.ch[r][c] = u6_ptext.ch[r][c]; u6_ptext_under.garg[r][c] = u6_ptext.garg[r][c]; }
+       { u6_ptext_under.ch[r][c] = u6_ptext.ch[r][c]; u6_ptext_under.garg[r][c] = u6_ptext.garg[r][c]; u6_ptext_under.look[r][c] = u6_ptext.look[r][c]; }
  u6_ptext.clear_cells();
  u6_ptext.cursor(0xB, 0xF);
  u6_window = 0xB6D0;
@@ -2560,6 +2567,7 @@ void ViewManager::u6_spell_page_over(SpellView *sv, Actor *who)
  const char *lv = "level";
  for(int i = 0; lv[i]; i++)
    u6_spell_text.ch[0xB][10 + i] = (uint8)lv[i];
+ for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) if(u6_spell_text.ch[r][c]) u6_spell_text.look[r][c] = U6DrvBlock::printed(0x48); // plan 115a
  u6_spell_tiles[0] = sv->u6_page_tgt(1) == 0xFF ? 0x19B : 0x19C;
  u6_spell_tiles[1] = sv->u6_page_tgt(2) == 0xFF ? 0x19B : 0x19D;
  u6_spell_over = true;
@@ -2629,6 +2637,7 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
            uint16 x = a.x + c * 8, y = a.y + r * 8;
            s->fill(Game::get_game()->get_palette()->get_bg_color(), x, y, 8, 8); // (0x31; 0x0F dithered)
            Font *use = (t.garg[r][c] && g) ? g : f;
+           U6DrvBlock::Replay as_printed(&U6DrvBlock::look(t.look[r][c])); // plan 115a
            use->drawChar(s, t.ch[r][c], x, y, t.cc[r][c]);
            drawn = true;
           }
@@ -2653,6 +2662,7 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
           {
            uint16 x = a.x + c * 8, y = a.y + r * 8;
            s->fill(bg, x, y, 8, 8);
+           U6DrvBlock::Replay as_printed(&U6DrvBlock::look(u6_spell_text.look[r][c])); // plan 115a
            f->drawChar(s, u6_spell_text.ch[r][c], x, y, 0x48);
           }
     if(u6_spell_under_1df45 && inventory_view->u6_placed())
@@ -2701,6 +2711,7 @@ void ViewManager::u6_redraw_1df45_ungated_draw()
    return;
  if(u6_spell_over && current_view != (View *)party_view) // [U6 orig] W6-1a-2b-4c: 0x1DF45 draws over the page drawn before it
    u6_spell_under_1df45 = true;
+ if(current_view != (View *)party_view) U6DrvBlock::panel_due(false, true); // plan 115a: its parts are printed
  if(spell_view && inventory_view && current_view == (View *)spell_view)
    {
     // [U6 orig] plan 109 §513 W6-1a-2b-4a: over the Cast list (04C0 0xA1) as over the stats panel
@@ -2786,6 +2797,7 @@ void ViewManager::u6_status_number(bool command, bool doll)
  u6_view_state_sync(); // plan 109 §513 2b-1: these are the panel / member changes (after current_view is set)
  // [U6 orig] plan 109 §513 2b-1: a command's 0x1E272 runs 0x1DF45 - its one-row correction (1DF45.c:24) once; 0x1DF45
  // skips all with 04C0 0x91 && EBB5 == 0 (the party list), nuvie's other panels are not drawn over (recorded)
+ if(command) U6DrvBlock::panel_due(current_view == (View *)inventory_view, true); // plan 115a
  if(command && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
    {
     inventory_view->get_inventory_widget()->u6_1df45_correct();

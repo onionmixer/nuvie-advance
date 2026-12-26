@@ -491,7 +491,7 @@ void U6InvCell::draw_text(Screen *s, uint16 cx, uint16 cy, Obj *obj, uint8 colou
 {
  if(obj->obj_n == 64)
    {
-    draw_glyph(s, cx + 7, cy + 11, glyph(obj->quality + 9, window), colour);
+    draw_glyph(s, cx, cy, 7, glyph(obj->quality + 9, window), colour);
     return;
    }
  int c = U6ObjList::Mem::stack_class((obj->obj_n & 0x3FF) | ((obj->frame_n & 0x3F) << 10));
@@ -555,10 +555,14 @@ void InventoryWidget::display_arrows()
  selftest_arrows = 0; // (test only)
  if(row_offset > 0) //display top arrow
    { font->drawChar(screen, 24, area.x, area.y + 16); selftest_arrows |= 1; }
+ else if(U6DrvBlock::shown()) // [U6 orig] plan 115a: 1DF45.c 71-72, a blank there (seen only in the moved driver's colours)
+   font->drawChar(screen, 0x20, area.x, area.y + 16);
 
  if(u6_rows ? (sint32)(row_offset * 4 + 12) < (sint32)num_objects // [U6 orig] 1DF45.c 63-69: 07CE + 0xC < E6F6
             : num_objects - row_offset * 4 > 12) //display bottom arrow
    { font->drawChar(screen, 25, area.x, area.y + 3 * 16 + 8); selftest_arrows |= 2; }
+ else if(U6DrvBlock::shown()) // (1DF45.c 67-68)
+   font->drawChar(screen, 0x20, area.x, area.y + 3 * 16 + 8);
 }
 
 bool InventoryWidget::u6_in_grid(int x, int y) const

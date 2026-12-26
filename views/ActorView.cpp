@@ -126,6 +126,7 @@ void ActorView::u6_oob_restore_icon(bool need_shown)
    return;
  u6_oob_r184 = true;
  if(right_button) right_button->Show();
+ if(!update_display) U6DrvBlock::panel_again(); // plan 115a: the cursor only
  update_display = true;
 }
 
@@ -185,6 +186,7 @@ bool ActorView::u6_display_oob()
 
 void ActorView::Display(bool full_redraw)
 {
+ U6DrvBlock::Panel as_printed(update_display); // plan 115a
  ViewManager *u6_vm = Game::get_game()->get_view_manager();
  const bool low = show_cursor && cursor_tile != NULL && u6_vm->u6_page_cursor_low(); // (4b-3o2: the spell page was drawn after the cursor)
  if(u6_vm->u6_spell_over)
@@ -488,6 +490,7 @@ void ActorView::moveCursorToButton(sint8 button_num)
 		return;
 	cursor_pos.x = button_num;
 	update_cursor();
+	if(!update_display) U6DrvBlock::panel_again(); // plan 115a: the cursor only
 	update_display = true;
 }
 
@@ -504,6 +507,7 @@ void ActorView::update_cursor()
 void ActorView::set_show_cursor(bool state)
 {
 	show_cursor = state;
+	if(!update_display) U6DrvBlock::panel_again(); // plan 115a: the cursor only
 	update_display = true;
 }
 

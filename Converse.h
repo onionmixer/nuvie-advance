@@ -154,6 +154,7 @@ public:
     void stop();
 
     bool running()    { return(active); }
+    void u6_script_put(uint32 off, uint8 v);     // plan 115a: a byte of the script being run
     ConverseInterpret *selftest_interp() { return(conv_i); } // (test only: plan 109 §513 2b C3a)
     uint32 selftest_script_len(); // (test only: plan 109 §513 2b C3a)
     bool is_waiting_for_scroll() { return scroll->get_page_break(); }

@@ -18,6 +18,9 @@ enum { FIRST = 0xECB6, LAST = 0xF7B5, ENV = 0xEDFA, ENV_LEN = 156 };
 inline int16_t *written() { static int16_t w[LAST + 1 - 0xECCE]; static bool made = false; if(!made) { made = true; for(int i = 0; i < LAST + 1 - 0xECCE; i++) w[i] = -1; } return w; }
 inline void write(uint16_t addr, uint8_t v) { if(addr >= 0xECCE && addr <= LAST) written()[addr - 0xECCE] = v; }
 
+// [U6 orig] plan 115a: the picture driver's parameter block, ds:ECC4's offset; its segment ds:ECC6 is past_distance()[0]
+inline uint16_t &drv_off() { static uint16_t w = 0x0052; return w; }
+
 // the byte at ds:addr, -1 where nuvie does not know it. latent: ECC4's low byte was cleared (ViewManager::u6_ecc4_latent)
 inline int read(uint16_t addr, bool latent)
 {
@@ -43,8 +46,8 @@ inline int read(uint16_t addr, bool latent)
 	case 0xECB7: return 0x49;
 	case 0xECBA: return 0xAA;
 	case 0xECBB: return 0x45;
-	case 0xECC4: return latent ? 0 : 0x52;
-	case 0xECC5: return 0;
+	case 0xECC4: return latent ? 0 : drv_off() & 0xFF;
+	case 0xECC5: return drv_off() >> 8;
 	case 0xED4A: return 0x8A;
 	case 0xED4B: return 0xEE;
 	case 0xED4E: return 0xFA;

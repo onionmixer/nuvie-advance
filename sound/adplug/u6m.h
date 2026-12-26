@@ -51,6 +51,8 @@ private:
 		explicit Driver(Copl *o) : opl(o) {}
 		void write(u8 reg, u8 val) { opl->write(reg, val); }
 	} driver;
+	int number = 0;                                      // plan 115a: ds:28C0's for this file, 0: another
+	unsigned char own[U6MusicDriver::Stray::N];         // its bytes 100..105 as the file has them
 	bool loaded = false;                                 // a song file was read
 };
 

@@ -43,7 +43,9 @@
 #define MSGSCROLL_NO_MAP_DISPLAY false
 
 #include <list>
+#include <memory>
 #include <vector>
+#include "U6DrvBlock.h"
 using std::list;
 
 
@@ -59,6 +61,7 @@ class MsgText
  std::string s;
  uint8 color;
  bool zero_width_at;
+ std::shared_ptr<U6DrvBlock::State> drv; // plan 115a: the driver's block when it was printed (none: as the program sets it)
  bool literal = false;   // plan 113s S3c-4b: the prompt's "%>" (0x17E07) and typed characters: 0x1753A itself, not 0x17A13 - no marks
 
  MsgText();

@@ -335,6 +335,7 @@ void InventoryView::PlaceOnScreen(Screen *s, GUI_DragManager *dm, int x, int y)
 
 void InventoryView::Display(bool full_redraw)
 {
+	U6DrvBlock::Panel as_printed(update_display); // plan 115a
 	full_redraw = true;
  if(full_redraw || update_display)
    {
@@ -524,6 +525,7 @@ void InventoryView::u6_draw_1df45_parts()
 {
  if(!inventory_widget || !doll_widget)
    return;
+ U6DrvBlock::Panel as_printed(false, 1); // plan 115a
  screen->fill(bg_color, area.x + (0xF8 - 0xB0), area.y + (0x10 - 0x08), 0x137 - 0xF8 + 1, 0x4F - 0x10 + 1); // (the panel's origin 0xB0, 8)
  doll_widget->u6_draw_slots();
  inventory_widget->u6_draw_1df45_parts(bg_color);
@@ -618,7 +620,13 @@ void InventoryView::display_combat_mode()
  else
    {
 	if(index < 7)
-		font->drawString(screen, combat_mode_tbl[index], area.x+5*16, area.y+88);
+	  {
+		const char *mode = combat_mode_tbl[index];
+		uint16 mode_x = area.x+5*16;
+		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) // plan 115a: 0x1D40C puts the cursor there and prints the letters only
+			for( ; *mode == ' '; mode++) mode_x += 8;
+		font->drawString(screen, mode, mode_x, area.y+88);
+	  }
 	else
 	  {                                                     // plan 112s: a mode read through an altered pointer
 		ViewManager::U6PanelText t;
@@ -841,6 +849,7 @@ void InventoryView::u6_cursor_set_0499(int c, int r)
     else if(r == 3) { cursor_pos.area = INVAREA_COMMAND; cursor_pos.x = c < 0 ? 0 : (c > 4 ? 4 : c); }
     else if(c >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = c - 3; cursor_pos.y = r; }
     else if(r >= 0 && r <= 2 && c >= 0 && u6_doll_cell_loc[r][c] >= 0) { cursor_pos.area = INVAREA_DOLL; cursor_pos.x = u6_doll_cell_loc[r][c]; }
+    if(!update_display) U6DrvBlock::panel_again(); // plan 115a: the cursor only
     update_display = true;
     update_cursor();
 }
@@ -1009,12 +1018,14 @@ void InventoryView::moveCursorRelative(sint8 new_x, sint8 new_y)
         }
         else if(((sint16)x + new_x) >= 0 && (x + new_x) <= 4)
             moveCursorToButton(x + new_x);
+        if(!update_display) U6DrvBlock::panel_again(); // plan 115a: the cursor only
         update_display = true;
     }
     else if(cursor_pos.area == INVAREA_TOP)
         if(new_y > 0)
         {
             moveCursorToInventory(cursor_pos.x, 0);
+            if(!update_display) U6DrvBlock::panel_again(); // plan 115a: the cursor only
             update_display = true;
         }
     update_cursor();
@@ -1062,6 +1073,7 @@ void InventoryView::set_show_cursor(bool state)
 {
     
     show_cursor = state;
+    if(!update_display) U6DrvBlock::panel_again(); // plan 115a: the cursor only
     update_display = true;
     ViewManager *vm = Game::get_game()->get_view_manager();
     if(state == true && vm->get_current_view() != this) // second comparison prevents endless loop

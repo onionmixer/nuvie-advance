@@ -982,6 +982,11 @@ void Converse::continue_script()
 }
 
 
+void Converse::u6_script_put(uint32 off, uint8 v)
+{
+    if(active && script && script->buf && off < script->buf_len) script->buf[off] = v;
+}
+
 /*** ConvScript ***/
 
 /* Init. and read data from U6Lib.

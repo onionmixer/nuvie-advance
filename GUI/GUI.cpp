@@ -38,6 +38,7 @@
 #include "Event.h"
 #include "U6ObjListBridge.h"
 #endif
+#include "U6DrvBlock.h"
 
 const int GUI::mouseclick_delay = 300; /* SB-X */
 
@@ -218,6 +219,7 @@ void GUI::Display()
       //screen->update(widgets[i]->area.x,widgets[i]->area.y,widgets[i]->area.w,widgets[i]->area.h);
 		}
 	}
+	U6DrvBlock::draw(screen); // plan 115a
 	//SDL_UpdateRect(screen, 0, 0, 0, 0);
 
 	int mx, my;

@@ -81,6 +81,8 @@
 
 #include <math.h>
 #include "U6Lib_n.h"
+#include "U6DrvBlock.h"
+#include "U6MusicDriver.h"
 
 #include "lua.hpp"
 
@@ -6511,6 +6513,16 @@ static int nscript_u6_selftest_effects(lua_State *L)
         c->set_timer(GAMECLOCK_TIMER_U6_ECLIPSE,(uint8)luaL_checkinteger(L,5)); if(lua_toboolean(L,6)) b->moon_update(d,h); return 0; }
     else if(!strcmp(op,"panel-scroll")) { g->get_view_manager()->get_party_view()->u6_raw_scroll((int)luaL_checkinteger(L,2)); return 0; } // plan 113n (test only): ds:07CC
     else if(!strcmp(op,"panel-state")) { lua_pushstring(L,b->panel_state(lua_toboolean(L,2)).c_str()); return 1; } // plan 113n (test only, read-only)
+    else if(!strcmp(op,"ebbe-dec")) { lua_pushboolean(L,b->ebbe_dec((int)luaL_checkinteger(L,2))); return 1; } // plan 115a (test only): a cast's 0x21827
+    else if(!strcmp(op,"screen-index")) { // plan 115a (test only): the screen's palette indices, 320 x 200; [2] true: a frame first
+        if(lua_toboolean(L,2)) g->get_gui()->Display();
+        std::string s; char e[4]; Screen *sc=g->get_screen(); for(int y=0;y<200;y++) for(int x=0;x<320;x++) { snprintf(e,sizeof(e),"%02x",sc->u6_index_at((uint16)(x+g->get_game_x_offset()),(uint16)(y+g->get_game_y_offset()))&0xFF); s+=e; }
+        lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"past-bytes")) { // plan 115a (test only, read-only): n bytes from ds:a past the segment's variables (U6PastDS.h; "--": not known)
+        std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=U6PastDS::read((uint16)(a+i),false); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v); s+=e; } }
+        lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"peer-start")) { MapCoord c=g->get_player()->get_actor()->get_location(); new PeerEffect(c.x,c.y,c.z); return 0; } // plan 115a (test only)
+    else if(!strcmp(op,"stray-song")) { std::string s; char e[16]; U6MusicDriver::Stray &t=U6MusicDriver::stray(); snprintf(e,sizeof(e),"%d:",(int)t.song); s=e; for(int i=0;i<U6MusicDriver::Stray::N;i++) { snprintf(e,sizeof(e)," %d",(int)t.v[i]); s+=e; } { std::lock_guard<std::mutex> lk(t.lock); snprintf(e,sizeof(e)," after %d",(int)t.after.size()); s+=e; for(size_t i=0x3150;i<0x3160&&i<t.after.size();i++) { snprintf(e,sizeof(e),"%s%02x",i==0x3150?" ":"",t.after[i]); s+=e; } } lua_pushstring(L,s.c_str()); return 1; } // plan 115a (test only, read-only)
     else if(!strcmp(op,"win-bytes")) { lua_pushstring(L,b->win_bytes().c_str()); return 1; } // plan 113p (test only, read-only)
     else if(!strcmp(op,"ds-bytes")) { // plan 113l (test only, read-only): n bytes from ds:a ("--": not known)
         std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ds_get(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
@@ -10510,6 +10522,8 @@ static int nscript_timer_set(lua_State *L)
 	uint8 timer_num = (uint8)luaL_checkinteger(L, 1);
 	uint8 value = (uint8)luaL_checkinteger(L, 2);
 
+	if(timer_num == GAMECLOCK_TIMER_U6_TIME_STOP && value < clock->get_timer(timer_num))
+		U6DrvBlock::put(U6DrvBlock::STOPPED, value == 0); // [U6 orig] plan 115a: 0x13320 / 0x13330
 	clock->set_timer(timer_num, value);
 
 	return 0;

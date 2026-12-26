@@ -56,6 +56,7 @@
 
 #include "U6UseCode.h"
 #include "U6ObjListBridge.h"
+#include "U6DrvBlock.h"
 #include "U6Combat.h"
 #include "Magic.h"
 #include "U6Rune.h"
@@ -4529,10 +4530,17 @@ bool U6UseCode::look_sign(Obj *obj, UseCodeEvent ev)
         {
             // [U6 orig] plan 109i-42 §272: 0x2FE1F - 091A(0), the word at 2 * (quality - 1) of book.dat is the offset,
             // 0x2800 bytes from there into ds:4D50 (up to the file's end), then 09A8; quality 0 seeks to -2 (unknown)
+            std::string printed;
             if(U6ObjListBridge::get()->active())
             {
                 U6ObjListBridge::get()->song_request(0);
                 U6ObjListBridge::get()->book_load(obj->quality);
+                if(U6DrvBlock::on())
+                {   // [U6 orig] plan 115a: the first printed character's colours can land in the text (0x17C83 reads it as it prints)
+                    U6DrvBlock::text(0x48);
+                    for(uint32 i = 0; U6ObjListBridge::get()->buf4d50_known(i) && U6ObjListBridge::get()->buf4d50()[i]; i++) printed += (char)U6ObjListBridge::get()->buf4d50()[i];
+                    U6ObjListBridge::get()->b4d50_book = true;
+                }
                 U6ObjListBridge::get()->music_select();
             }
             scroll->display_string(":\n\n");
@@ -4541,6 +4549,7 @@ bool U6UseCode::look_sign(Obj *obj, UseCodeEvent ev)
                 book_num = 126;
             if((data = book->get_book_data(book_num)))
             {
+             if(!printed.empty()) { char *with = strdup(printed.c_str()); if(with) { free(data); data = with; } } // (its end can be overwritten: on into the next book)
 /*
              // FIX Any alternate-font text is in < >, Runic is capitalized,
              // Gargish is lower-case. Translations follow untranslated text and
