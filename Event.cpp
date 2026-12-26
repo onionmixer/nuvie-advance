@@ -534,7 +534,7 @@ bool Event::u6_keep_key(const SDL_Event *e) {
   const bool down = e->type == SDL_KEYDOWN;
   if (down && !u6_bios_key(e->key.keysym.sym))
     return false;
-  if (!u6_walk_polled())
+  if (!u6_walk_polled() && !U6ObjListBridge::get()->view_owner) // (plan 124: the telescope 0x35127 reads nothing after its direction)
     return false;
   std::vector<SDL_Event> key(1, *e);
   if (down) {
@@ -565,7 +565,7 @@ bool Event::u6_keep_key(const SDL_Event *e) {
 /* PB-4b-5c-5b-5: the first read without the walk's code - the kept key acts as a key pressed now, before the events after the one that
  * ended the walk. drained: SDL's queue is empty - a button SDL has up but the snapshot down was released without an event */
 void Event::u6_kept_give(bool drained) {
-  if (u6_kept.empty() && u6_kept_alt.empty())
+  if ((u6_kept.empty() && u6_kept_alt.empty()) || U6ObjListBridge::get()->view_owner)
     return;
   if (drained && !u6_buttons_held())
     view_manager->u6_mouse_btn = 0;

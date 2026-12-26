@@ -19523,7 +19523,9 @@ int U6ObjListBridge::rune_use(Obj *o, int spoken)
         { stop("rune: inside another operation"); return -1; }
     Actor *a = Game::get_game()->get_player()->get_actor();
     int r = obj_record(o), A = a->get_actor_num();
-    if(r < 0 || A == 0 || (m->flags[A] & 0x18) || Game::get_game()->get_party()->is_in_vehicle())
+    // [U6 orig] plan 124: aboard roster[2C54] is roster[8E50] = 0, the vehicle's record on the map (0x342A2..)
+    const bool aboard = Game::get_game()->get_party()->is_in_vehicle();
+    if(r < 0 || (A == 0) != aboard || (m->flags[A] & 0x18) || (aboard && !vehicle_aboard_model() && !word0_aboard()))
         { stop("rune: missing rune record / selected actor contained or aboard"); return -1; }
     sync_payload(); verify();
     if(!shadow) return -1;

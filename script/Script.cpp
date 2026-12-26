@@ -6154,6 +6154,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(sym>0 && !hold_key) { memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYUP; ev.key.state=SDL_RELEASED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=sym; ev.key.keysym.scancode=SDL_GetScancodeFromKey(sym); pushed+=SDL_PushEvent(&ev); }
         bool ok=g->get_event()->update();
         lua_pushinteger(L,(int)g->get_event()->get_mode()); lua_pushboolean(L,ok); lua_pushinteger(L,pushed); return 3; }
+    else if(!strcmp(op,"push-keys")) { // plan 124 (test only): KEYDOWN (TEXTINPUT) KEYUP of each key code pushed to SDL, no Event::update -> the events pushed
+        int pushed=0;
+        for(int k=2;k<=lua_gettop(L);k++) {
+            const SDL_Keycode sym=(SDL_Keycode)luaL_checkinteger(L,k); SDL_Event ev;
+            memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.sym=sym; ev.key.keysym.scancode=SDL_GetScancodeFromKey(sym); pushed+=SDL_PushEvent(&ev)==1;
+            if(sym>=0x20 && sym<0x7F) { memset(&ev,0,sizeof(ev)); ev.type=SDL_TEXTINPUT; ev.text.text[0]=(char)sym; pushed+=SDL_PushEvent(&ev)==1; }
+            memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYUP; ev.key.state=SDL_RELEASED; ev.key.keysym.sym=sym; ev.key.keysym.scancode=SDL_GetScancodeFromKey(sym); pushed+=SDL_PushEvent(&ev)==1;
+        }
+        lua_pushinteger(L,pushed); return 1; }
     else if(!strcmp(op,"real-key")) { // plan 109i-42 §220j (test only): KEYDOWN + KEYUP pushed to SDL, then one Event::update (the real loop: GUI, Event on GUI_PASS, its scroll-input tail) -> the mode, update's result, the events left
         static const struct { const char *n; SDL_Keycode sym; SDL_Scancode sc; } keys[] = {
             { "tab", SDLK_TAB, SDL_SCANCODE_TAB }, { "return", SDLK_RETURN, SDL_SCANCODE_RETURN }, { "space", SDLK_SPACE, SDL_SCANCODE_SPACE },
@@ -11541,8 +11550,14 @@ static int nscript_u6_view_step(lua_State *L)
 	U6ObjListBridge *b = U6ObjListBridge::get();
 	game->get_map_window()->u6_centre_override(on, x, y);
 	// plan 123: the telescope runs from its direction to its end without a wait - no idle pass in the frames nuvie shows between its steps
+	const bool ran = b->view_owner;
 	b->view_owner = special != 0;
 	const bool ok = b->view_pass(x, y, z, special, exch);
+	if(!ok && (ran || b->view_owner))
+	{
+		b->view_owner = false; // plan 124: the view ends here - no key waits for a read that may not come
+		game->get_event()->u6_kept_drop();
+	}
 	if(getenv("U6_OBJLIST_TRACE"))
 		fprintf(stderr, "U6OBJLIST view step %d,%d,%d special %d exch %d centre %s: %s\n", x, y, z, special, exch,
 		        on ? "set" : "actor", ok ? "ok" : "refused");

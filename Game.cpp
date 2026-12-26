@@ -907,9 +907,10 @@ void Game::update_once(bool process_gui_input, bool run_converse)
     SDL_Event event;
     while((!eye || this->event->u6_eye_reads()) && SDL_PollEvent(&event))
     {
-      if(eye && this->event->u6_keep_key(&event))
+      const bool view = game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->view_owner; // plan 124: the telescope runs - keys kept, the mouse only noted
+      if((eye || view) && this->event->u6_keep_key(&event))
          continue;
-      if(process_gui_input)
+      if(process_gui_input && !(view && event.type>=SDL_MOUSEMOTION && event.type<SDL_FINGERDOWN)) // (the mouse, a joystick)
          gui->HandleEvent(&event);
       else
         {
