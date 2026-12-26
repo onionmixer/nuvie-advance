@@ -1085,6 +1085,8 @@ void MapWindow::Display(bool full_redraw)
 
  if(lighting_update_required)
  {
+   if(U6ObjListBridge::get()->f4a_active)   // [U6 orig] plan 113s S3c-8: this frame's walk, not the last one's (drawObjs)
+     U6ObjListBridge::get()->f4a_frame(cur_x < 0 ? 0 : cur_x, cur_y < 0 ? 0 : cur_y, cur_x + win_width, cur_y + win_height, cur_level);
    createLightOverlay();
  }
 

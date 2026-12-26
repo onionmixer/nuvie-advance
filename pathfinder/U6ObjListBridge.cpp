@@ -179,7 +179,7 @@ void U6ObjListBridge::reset()
         if(Game::get_game() && Game::get_game()->get_obj_manager()) delete_obj(h);
     }
     ring_rec = death_stay = -1;
-    f4a_active = f4a_ring = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4a_front_kids.clear(); rec_noobj.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_gone.clear(); a_dead.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; blk_noobj.clear(); freed_defer = false; arrest_aboard = false; ghost_hull_out = false; ghost_hull_pending = false; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = f4a_ring = link_cut = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4a_front_kids.clear(); rec_noobj.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_gone.clear(); a_dead.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; blk_noobj.clear(); freed_defer = false; arrest_aboard = false; ghost_hull_out = false; ghost_hull_pending = false; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -4265,6 +4265,7 @@ bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 
         else
         {
             Obj *o = rec_obj[r];
+            if(!o && link_cut && m->objw[r] == 0) { stop("a square's walk comes to an unused record of the main list (not translated)"); return false; }   // plan 113s S3c-8
             if(!o)
                 return false;
             U6CanMoveTo::Item it = { r, o->obj_n, o->frame_n, anchor, 0, 0, o->quality };
@@ -5024,7 +5025,7 @@ bool U6ObjListBridge::f4a_window_prepare(int z, int y, int x)
 
 /* plan 109 F4a-1c: after 18146's rebuild nothing reaches the cut map records - their nuvie objects leave the map (kept
  * bound, eggs / temporary registrations off), held apart from S7e's parking */
-void U6ObjListBridge::f4a_park()
+void U6ObjListBridge::f4a_park(const std::vector<char> *reached)
 {
     Game *g = Game::get_game();
     ObjManager *om = g->get_obj_manager();
@@ -5035,6 +5036,7 @@ void U6ObjListBridge::f4a_park()
     {
         if(!m->dropped[r] || (m->flags[r] & 0x18) != 0 || !rec_obj[r] || f4a_parked.count(rec_obj[r]))
             continue;
+        if(reached && (*reached)[r]) continue;           // plan 113s S3c-8: a square's head leads to it still
         Obj *o = rec_obj[r];
         if(o->get_engine_loc() != OBJ_LOC_MAP)
             continue;
@@ -16420,7 +16422,11 @@ bool U6ObjListBridge::ds_put(int a, int v)
     if(a >= 0x9495 && a < 0x94B5) { tm->u6_poke_anim(2, a - 0x9495, (uint8)v); return true; }
     // made again by every redraw (94B5 view, ACAB light)
     if(a >= 0x3416 && a < 0x342F) { ds3416[a - 0x3416] = (uint8)v; return true; }   // (plan 113l: the names of a party past 16 are copied through it)
-    if((a >= 0x94B5 && a < 0x9AF5) || (a >= 0xACAB && a < 0xB2EB)) return true;
+    if((a >= 0x94B5 && a < 0x9AF5) || (a >= 0xACAB && a < 0xB2EB))
+    {   // (plan 113s S3c-8: 18F86 clears the inner 24x24 only)
+        if(view_ds.size() == 0x10000) view_ds[a] = (uint8)v;
+        return true;
+    }
     // plan 112s / 113s: set at the start and read by no code of a game in play: the map tiles' segment 8E4A, the mouse driver's structures
     // and the driver's row table (9E3D..9FAA; ds:01D0 = 0, no mouse), the arena's start B3F3. The byte stays (no load writes them either).
     if(a == 0x8E4A || a == 0x8E4B || (a >= 0x9E3D && a < 0x9FAB) || (a >= 0xB3F3 && a < 0xB3F7)) { ref_over[REF_DS + (long)a] = (uint8)v; return true; }
@@ -16453,6 +16459,7 @@ bool U6ObjListBridge::ds_put(int a, int v)
     }
     ViewManager *vm = Game::get_game()->get_view_manager();
     if(a >= 0xE6F9 && vm->u6_e6f9_n_read(a - 0xE6F9) >= 0 && vm->u6_e6f9_n_modelled(a - 0xE6F9, (uint8)v)) { vm->u6_e6f9_n_write(a - 0xE6F9, (uint8)v); return true; }
+    if(a >= 0xBDDA && a < 0xBDDA + 2 * N && link_put((a - 0xBDDA) >> 1, a & 1, v)) return true;
     // plan 113s S3c-7: the word of a node no square uses
     if(a >= 0xD5DC && a < 0xD7DC && view_ds.size() == 0x10000 && !view_node_used((a - 0xD5DC) >> 1)) { view_ds[a] = (uint8)v; return true; }
     // plan 113s S3c-6: bytes nothing writes in play, whose readers take them as they are: a note of the ambient tunes, a letter of a text
@@ -16462,6 +16469,36 @@ bool U6ObjListBridge::ds_put(int a, int v)
     snprintf(b, sizeof(b), "a write to ds:%04X, a variable whose use is not translated", a);
     stop(b);
     return false;
+}
+
+// [U6 orig] plan 113s S3c-8: a byte of the link of a map record in the main list, which leads into unused records from now on: what
+// followed is cut out, as by the free L's create (F4a-1b) - the squares' heads (1C38C's) lead to a part of it until they are made again.
+// False: another record's link or another place (a named stop)
+bool U6ObjListBridge::link_put(int q, int hi, int v)
+{
+    const int N = U6ObjList::N, w = m->nxt[q] & 0xFFFF, n = (int16_t)(hi ? (w & 0xFF) | v << 8 : (w & 0xFF00) | v), old = m->nxt[q];
+    if(n == old) return true;
+    if(q < 0x101 || m->free_link < 0 || (m->flags[q] & 0x18) || m->objw[q] == 0 || !m->reachable(q) || m->on_free_chain(q)) return false;
+    if(old < -1 || old >= N || m->main_cycle() || (old >= 0 && (m->flags[old] & 0x18))) return false;   // (its things)
+    std::vector<char> seen(N, 0);
+    int i = n;
+    for(; i >= 0; i = m->nxt[i])                          // where it leads: unused records to the end
+    {
+        if(i >= N || i < 0x101 || seen[i] || m->objw[i] != 0 || rec_obj[i] || (m->flags[i] & 0x18)) return false;
+        seen[i] = 1;
+    }
+    if(i != -1) return false;
+    for(i = old; i >= 0; i = m->nxt[i]) if(i < 0x100) return false;   // (an actor would leave the list)
+    std::vector<int> before; m->chain(before);
+    m->nxt[q] = (int16_t)n;
+    m->mark_cut(before);
+    f4a_active = link_cut = true;
+    // what no head leads to any more is found by nobody from now on
+    std::fill(seen.begin(), seen.end(), 0);
+    for(int k = 0; k < 1600; k++) for(i = m->cache[k]; i >= 0 && i < N && !seen[i]; i = m->nxt[i]) seen[i] = 1;
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the link of record %d (%d,%d,%d) leads to %d now, not %d: %d object records cut out of the main list\n", q, m->X(q), m->Y(q), m->Z(q), n, old, m->f4a_dropped_objs);
+    f4a_park(&seen);
+    return shadow;
 }
 
 // plan 113s S3c-6: a character 0x17A13 has no case for and 0x1753A takes as a letter of its word (1..8: the font's pictures)
@@ -17971,6 +18008,13 @@ void U6ObjListBridge::ptrs_live()
     Actor::u6_tab_alt = alt;
 }
 
+// [U6 orig] plan 113s S3c-8: the tile table lies over the sight map ds:94B5, which 0x18F86 fills while it reads the table
+bool U6ObjListBridge::tile_sight() const
+{
+    const long b = tp.empty() ? 0 : ref_lin(TP_BT, 0) - REF_DS;
+    return b > 0x94B5 - 0x800 && b < 0x9AF5;
+}
+
 // The tables the tile pointers lead to now. A tile number of 2048 or more: the flag tests (25D7F, 18F86, 199FF) read on behind their
 // tables, the drawing takes the low 11 bits (1C93C)
 void U6ObjListBridge::tile_tables_make()
@@ -17987,14 +18031,15 @@ void U6ObjListBridge::tile_tables_make()
     for(int i = 0; i < 1024; i++)
     {
         const long at = ref_lin(TP_BT, 2 * i), at1 = ref_lin(TP_BT, 2 * i + 1);
-        const bool mv = at1 >= REF_DS && at < REF_DS + 0x10000 && (ds_moving((int)(at - REF_DS)) || ds_moving((int)(at1 - REF_DS)));   // plan 113s S2
+        auto moving = [&](long l) { const int a = (int)(l - REF_DS); return l >= REF_DS && l < REF_DS + 0x10000 && ds_moving(a) && !(tile_sight() && a >= 0x94B5 && a < 0x9AF5); };
+        const bool mv = moving(at) || moving(at1);       // plan 113s S2 (S3c-8: the sight map as the last pass left it - the pass itself reads it in place)
         const int lo = mv ? -1 : ref_peek(at), hi = mv ? -1 : ref_peek(at1);
         bt_unknown[i] = lo < 0 || hi < 0;
         basetile[i] = bt_unknown[i] ? 0 : (uint16)(lo | hi << 8);
         if(basetile[i] + 63 > top) top = basetile[i] + 63;
         om->set_obj_tile_num(i, basetile[i]);
     }
-    tile_top = top > 0xFFFF ? 0xFFFF : top;
+    tile_top = top > 0xFFFF || tile_sight() ? 0xFFFF : top;
     if(bb_tiles.basetile.size() == basetile.size()) bb_tiles.basetile = basetile;
     for(int k = 0; k < 3; k++) if(tfx[k].empty()) tfx[k].assign(0x10000, 0);
     tile_alt = true; U6ObjList::tile_limit() = 0x10000;
@@ -22828,6 +22873,7 @@ uint8_t *U6ObjListBridge::view_seg(void *ctx, uint16_t para)
 {
     U6ObjListBridge *b = (U6ObjListBridge *)ctx;
     static uint8_t empty[0x10000];
+    if(para == 0x5000 && b->view_live) return b->view_live;   // plan 113s S3c-8
     if(para >= 0x1000 && para <= 0x4000 && (para & 0xFFF) == 0)
         return &b->view_far[(size_t)(para / 0x1000 - 1) * 0x10000];
     return empty;
@@ -22881,6 +22927,17 @@ void U6ObjListBridge::view_tables(const U6ObjList::Mem &x)
 void U6ObjListBridge::view_inputs(U6ObjList::Mem &trial, uint8 *v, uint16 cx, uint16 cy)
 {
     view_tables(trial);                                  // plan 113s S2
+    // [U6 orig] plan 113s S3c-8: a tile table over the sight map: read in the image itself, the rest of it as the segment has it now
+    const bool sight = tile_alt && shadow && tile_sight();
+    const int tb = sight ? (int)(ref_lin(TP_BT, 0) - REF_DS) : 0;
+    for(int a = tb; sight && a < tb + 0x800; a++)
+        if(a < 0x94B5 || a >= 0x9AF5)
+        {
+            ds_run = &trial; const int b = ds_get(a); ds_run = NULL;
+            if(b >= 0) v[a] = (uint8)b;                  // (else: tile_tables_make has stopped if a record's tile is there)
+        }
+    view_live = v;
+    U6Layer::ww(v, 0x6824, tb); U6Layer::ww(v, 0x6826, sight ? 0x5000 : 0x1000);
     U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x5E8,view_special);
     v[0x2C55]=view_light;
     v[0x2C5D]=(uint8)Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION);
@@ -22911,6 +22968,7 @@ void U6ObjListBridge::view_pass()
     U6Render::State next = render_state; next.mirror_alt = code_changed(0x14EDB, 0x08);
     RenderHost none;
     U6View::render(*trial, next, mf, none, lm, false);
+    if(tile_alt && tile_sight()) tile_tables_make();     // plan 113s S3c-8
 }
 
 /* [U6 orig] plan 113m M3: 0x1CB82 (full: 0x18F86) inside a teleport's walk / formation - the view tables from the run's own records,
@@ -22927,6 +22985,7 @@ bool U6ObjListBridge::run_view(const U6ObjList::Mem &x, U6Render::State &state, 
     U6Layer::Mem lm = { &view_ds[0], view_seg, this };
     RenderHost none;
     if(full) U6View::frame(*trial, state, mf, none, lm, false); else U6View::render(*trial, state, mf, none, lm, false);
+    if(tile_alt && tile_sight()) { tile_tables_make(); if(!shadow) return false; }   // plan 113s S3c-8
     return !(trial->uninit || trial->pred_fail || trial->hang || trial->head_hang || trial->area_hang || trial->ub_events);
 }
 
@@ -22934,6 +22993,7 @@ bool U6ObjListBridge::run_view(const U6ObjList::Mem &x, U6Render::State &state, 
 void U6ObjListBridge::view_tile(int mode, int row, int col, int tile)
 {
     if(!shadow || view_ds.empty()) return;
+    view_live = &view_ds[0];
     U6Layer::Mem lm = { &view_ds[0], view_seg, this };
     U6Layer::insert(lm, (uint16)mode, (uint16)row, (uint16)col, (uint16)tile);
 }
@@ -22999,6 +23059,8 @@ bool U6ObjListBridge::effect_render(bool full)
     *m=*trial;
     render_state=next;
     if(!vtrial.empty()) view_ds.swap(vtrial);
+    view_live = view_ds.empty() ? NULL : &view_ds[0];
+    if(tile_alt && tile_sight()) { tile_tables_make(); if(!shadow) return false; }   // plan 113s S3c-8: what is read from now on
     for(size_t i=0; i<out.writes.size(); ++i)
     {
         int r=out.writes[i];
