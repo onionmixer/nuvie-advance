@@ -2124,6 +2124,24 @@ int U6ObjListBridge::view_listed(uint16 x, uint16 y, uint16 tile, int &col, int 
     return col < 11 && row < 11 && view_cell_lists(&view_ds[0], row * 11 + col, tile);
 }
 
+static void view_cell_light(const uint8 *ds, uint8 *out)
+{
+    const int at = 0xACAB + U6BackBuffer::rw(ds, 0x5E6) * 0x28 + U6BackBuffer::rw(ds, 0x5E4);
+    for(int i = 0; i < 121; i++)
+    {
+        const uint16 w = U6BackBuffer::rw(ds, (uint16)(0xD7F5 + 2 * i));
+        const uint8 l = ds[(uint16)(at + i / 11 * 0x28 + i % 11)];
+        out[i] = w == 0xFF || w == 0x1BC ? 0 : l > 4 ? 4 : l;
+    }
+}
+
+bool U6ObjListBridge::view_lights(uint8 *out) const
+{
+    if(!view_current()) return false;
+    view_cell_light(&view_ds[0], out);
+    return true;
+}
+
 bool U6ObjListBridge::view_find(uint16 tile, int &col, int &row) const
 {
     for(int i = 0; i < 121; i++)
@@ -23300,7 +23318,6 @@ bool U6ObjListBridge::view_light_turn(bool torch)
     if(l == view_light)
         return true;
     view_light = l;
-    Game::get_game()->get_map_window()->updateAmbience();           // plan 116a: nuvie's own light map at the same moment, not at the turn's end
     if(cmd_on || !txns.empty())
         { stop("light level: changed inside another operation (its 0x18F86 is not translated there)"); return false; }
     return effect_render(true);
@@ -23392,6 +23409,18 @@ uint8_t *U6ObjListBridge::view_seg(void *ctx, uint16_t para)
 }
 
 // the live actors' status, object flags and movement flags for a pass on a copy of the model
+void U6ObjListBridge::view_words(U6ObjList::Mem &trial)   // sync_payload's words, on a copy
+{
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int i = 1; i < 0x100; i++)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(!f4c_contained.count(i) && a && a->get_obj_n() != 0 && trial.objw[i] != 0 && !u6ol_dead_proxy(trial, i, a)) trial.objw[i] = u6_objw_actor(a);
+    }
+    for(int r = 0x100; r < U6ObjList::N; r++)
+        if(rec_obj[r] && destroyed_bound.find(rec_obj[r]) == destroyed_bound.end()) trial.objw[r] = u6_objw(rec_obj[r]);
+}
+
 void U6ObjListBridge::view_payload(U6ObjList::Mem &trial, uint8 *mf)
 {
     ActorManager *am=Game::get_game()->get_actor_manager();
@@ -23463,14 +23492,7 @@ void U6ObjListBridge::view_pass()
 {
     if(!shadow || view_ds.empty()) return;
     std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
-    ActorManager *am = Game::get_game()->get_actor_manager();
-    for(int i = 1; i < 0x100; i++)                       // (sync_payload's words)
-    {
-        Actor *a = am->get_actor((uint8)i);
-        if(!f4c_contained.count(i) && a && a->get_obj_n() != 0 && trial->objw[i] != 0 && !u6ol_dead_proxy(*trial, i, a)) trial->objw[i] = u6_objw_actor(a);
-    }
-    for(int r = 0x100; r < U6ObjList::N; r++)
-        if(rec_obj[r] && destroyed_bound.find(rec_obj[r]) == destroyed_bound.end()) trial->objw[r] = u6_objw(rec_obj[r]);
+    view_words(*trial);
     uint8 mf[0x100];
     view_payload(*trial, mf);
     uint16 cx, cy;
@@ -23481,6 +23503,44 @@ void U6ObjListBridge::view_pass()
     RenderHost none;
     U6View::render(*trial, next, mf, none, lm, false);
     if(tile_alt && tile_sight()) tile_tables_make();     // plan 113s S3c-8
+}
+
+/* [U6 orig] plan 117: the light of the 121 cells as 0x18F86 would make it now - on copies of the records and of the view image, nothing
+ * is kept: nuvie makes its light anew at other moments than the original (a door's Use, each minute, the telescope), and the last pass's
+ * image is not of that moment. While it can not run (inside an operation, a cache of another origin) the light of the last one of the
+ * same centre and levels stays. false: none */
+bool U6ObjListBridge::view_light_now(uint8 *out)
+{
+    if(!shadow || view_ds.size() < 0x10000) return false;
+    uint16 cx, cy;
+    Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+    const int key[6] = { cx, cy, m->level, view_light, view_special, (int)model_generation };
+    if(!cmd_on && txns.empty() && !tile_alt && !f4a_active && !m->needs_cache_refresh(m->level, cy, cx, true))
+    {
+        std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
+        trial->uninit = trial->pred_fail = trial->hang = trial->head_hang = trial->area_hang = false; trial->ub_events = 0;
+        view_words(*trial);
+        uint8 mf[0x100];
+        view_payload(*trial, mf);
+        trial->terrain.offset_x = (uint16)((cx - ((cx - 0x10) & 0x3F8) - 5) & 0x1F);   // (0x18146: they follow every step)
+        trial->terrain.offset_y = (uint16)((cy - ((cy - 0x10) & 0x3F8) - 5) & 0x1F);
+        std::vector<uint8> image(view_ds);
+        uint8 *live = view_live;
+        view_inputs(*trial, &image[0], cx, cy);
+        U6Layer::Mem lm = { &image[0], view_seg, this };
+        U6Render::State state = render_state;
+        RenderHost none;
+        U6View::frame(*trial, state, mf, none, lm, false);
+        view_live = live;
+        if(!(trial->uninit || trial->pred_fail || trial->hang || trial->head_hang || trial->area_hang || trial->ub_events))
+        {
+            view_cell_light(&image[0], light_cells);
+            memcpy(light_key, key, sizeof(key));
+        }
+    }
+    if(memcmp(light_key, key, sizeof(key))) return false;
+    memcpy(out, light_cells, sizeof(light_cells));
+    return true;
 }
 
 /* [U6 orig] plan 113m M3: 0x1CB82 (full: 0x18F86) inside a teleport's walk / formation - the view tables from the run's own records,
@@ -23571,6 +23631,7 @@ bool U6ObjListBridge::effect_render(bool full)
     *m=*trial;
     render_state=next;
     if(!vtrial.empty()) view_ds.swap(vtrial);
+    if(full) Game::get_game()->get_map_window()->updateAmbience();   // plan 116a / 117: nuvie's own light map at the same moment
     view_live = view_ds.empty() ? NULL : &view_ds[0];
     if(tile_alt && tile_sight()) { tile_tables_make(); if(!shadow) return false; }   // plan 113s S3c-8: what is read from now on
     for(size_t i=0; i<out.writes.size(); ++i)

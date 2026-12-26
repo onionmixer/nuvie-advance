@@ -971,6 +971,24 @@ void MapWindow::createLightOverlay()
 
      updateLighting();
 
+     // [U6 orig] plan 117: 0x18F86's light - each source floods from its square, stopped by walls, if the sight reaches it; the strongest
+     // of a square's sources counts; a carried torch is the level of the Avatar's light alone. nuvie's globes add up and pass walls
+     uint8 light[121]; uint16 cx, cy;
+     u6_model_light = false;
+     if(game_type == NUVIE_GAME_U6 && a < 255 && cur_min_brightness == 0 && using_map_tile_lighting && game->is_orig_style()
+        && screen->get_lighting_style() == LIGHTING_STYLE_ORIGINAL && win_width == 11 && win_height == 11
+        && (enable_blacking || U6ObjListBridge::get()->view_is_special())) // (not in the roof editor, which shows every square)
+     {
+         u6_effect_centre(cx, cy);
+         if(WRAPPED_COORD(cur_x + 5, cur_level) == cx && WRAPPED_COORD(cur_y + 5, cur_level) == cy
+            && U6ObjListBridge::get()->active() && U6ObjListBridge::get()->model().level == cur_level && U6ObjListBridge::get()->view_light_now(light))
+         {
+             u6_model_light = true;
+             for(int i = 0; i < 121; i++)
+                 screen->u6_set_light(i % 11, i / 11, light[i]);
+         }
+     }
+
      lighting_update_required = false;
 }
 
@@ -1083,6 +1101,9 @@ void MapWindow::Display(bool full_redraw)
     else if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) != 0)
       game->get_view_manager()->u6_latent_map_rain(cur_level);
    }
+
+ if(u6_model_light && !U6ObjListBridge::get()->active())
+   lighting_update_required = true; // plan 117: the model has stopped, nuvie's own light from now on
 
  if(lighting_update_required)
  {

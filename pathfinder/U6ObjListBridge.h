@@ -188,6 +188,7 @@ public:
     void effect_idle_state(uint16 counter, uint16 enable) { idle_counter = counter; idle_enable = enable; }
     bool tiles_before_idle(); // true: active U6 or a display scope owns/froze this tile step
     bool view_load();                 // [U6 orig] the load's 0x14ED7 (plan 109i-29c)
+    bool view_is_special() const { return view_special != 0; }
     void view_special_set(uint16 v) { view_special = v; } // [U6 orig] ds:05E8 (plan 109i-31)
     int view_available(uint8 a, const char *site); // [U6 orig] 0x1EE03 on the view image (plan 109i-30); -1: no view image
     bool view_light_byte(uint8 &l) const { if(view_ds.empty()) return false; l = view_light; return true; } // OBJLIST 0x1BFC
@@ -664,9 +665,12 @@ public:
     // plan 116a (read-only): the cell lists of the window as 0x1297E walks them. Is the model's view the one of the map's centre now?
     bool view_current() const;
     int view_listed(uint16 x, uint16 y, uint16 tile, int &col, int &row) const;   // 1: listed at the square x, y (its cell), 0: not, -1: not current
+    bool view_light_now(uint8 *out);                                             // plan 117: the same as a 0x18F86 at this moment would make it
+    bool view_lights(uint8 *out) const;                                           // plan 117: the 121 cells' light in that view (0: unseen or dark)
     bool view_find(uint16 tile, int &col, int &row) const;                       // the first cell that lists it (rows first)
     std::vector<uint8> scr_ds, scr_buf, scr_known; std::vector<std::pair<int,int> > scr_rain;
     unsigned scr_gen = ~0u, scr_counter = 0; int scr_cursor = 0, scr_cx = 0, scr_cy = 0; bool scr_rain_ok = true;
+    void view_words(U6ObjList::Mem &trial);
     void view_payload(U6ObjList::Mem &trial, uint8 *mf); void view_inputs(U6ObjList::Mem &trial, uint8 *v, uint16 cx, uint16 cy);
     // plan 113n: the right panel as it was drawn last
     U6PartyPanel::State panel; std::vector<uint8> panel_buf; unsigned panel_gen = ~0u;
@@ -1311,6 +1315,7 @@ private:
     bool bb_load();
     std::vector<uint8> view_ds, view_far;   // plan 109i-29a: the view caches' DS image and the far tables (process lifetime)
     uint8 view_light = 7;                   // ds:2C55 (signed light level; 29b computes it, 29c loads / saves it)
+    uint8 light_cells[121]; int light_key[6] = { -1, -1, -1, -1, -1, -1 };   // plan 117: view_light_now's last light and what it is of
     uint16 view_special = 0;                // ds:05E8 (plan 109i-31: 1 while the X-ray / telescope / Wizard Eye view; not saved)
     void view_init();
     void view_dump(const char *suffix, const std::vector<uint8> &img, const U6ObjList::Mem &mm, const uint8 *mf,

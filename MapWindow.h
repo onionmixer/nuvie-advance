@@ -347,6 +347,7 @@ class MapWindow: public GUI_Widget
  void wizard_eye_start(MapCoord location, uint16 duration, CallBack *caller);
 
  bool using_map_tile_lighting;
+ bool u6_model_light = false; // plan 117: the overlay is the model's light
 
 protected:
  void create_thumbnail();

@@ -99,6 +99,8 @@ class Screen
    // plan 109 §513 (test only): a surface pixel's raw value and a palette entry's surface colour
    uint32 selftest_raw(uint16 x, uint16 y);
    uint32 selftest_colour(uint8 i);
+   void u6_set_light(int col, int row, uint8 light); // plan 117
+   int selftest_light(int col, int row); // plan 117: the light (0..4) the map window's cell is darkened with
    // [U6 orig] plan 113q: the palette index the screen's pixel was drawn with (-1: not known); u6_note_surface: a surface made of
    // indices (create_sdl_surface_from) was blitted there
    void u6_plane_start();

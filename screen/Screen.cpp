@@ -838,6 +838,19 @@ uint32 Screen::selftest_raw(uint16 x, uint16 y)
  return ((uint32 *)surface->pixels)[y * surface->w + x];
 }
 
+// [U6 orig] plan 117: the light 0 (black) .. 4 (full) of the map window's cell (original lighting)
+void Screen::u6_set_light(int col, int row, uint8 light)
+{
+ if(shading_ambient != 0xFF && shading_data != NULL && lighting_style == LIGHTING_STYLE_ORIGINAL)
+   shading_data[(row + SHADING_BORDER) * shading_rect.w + col + SHADING_BORDER] = light;
+}
+
+int Screen::selftest_light(int col, int row)
+{
+ if(shading_ambient == 0xFF || shading_data == NULL || lighting_style != LIGHTING_STYLE_ORIGINAL) return 4;
+ return shading_data[(row + SHADING_BORDER) * shading_rect.w + col + SHADING_BORDER];
+}
+
 uint32 Screen::selftest_colour(uint8 i)
 {
  return surface->bits_per_pixel == 16 ? (uint32)(uint16)surface->colour32[i] : surface->colour32[i];

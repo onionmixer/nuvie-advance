@@ -6118,6 +6118,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         for(int y=0;y<200;y++) for(int x=0;x<320;x++) { std::map<uint32,int>::const_iterator k=first.find(sc->selftest_raw((uint16)(x+g->get_game_x_offset()),(uint16)(y+g->get_game_y_offset()))); snprintf(e,sizeof(e),"%02x",k==first.end()?0xFF:k->second); s+=e; }
         for(int i=0;i<256;i++) { snprintf(e,sizeof(e),"%02x",first[sc->selftest_colour((uint8)i)]); s+=e; }
         lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"light-map")) { // plan 117 (test only): the light of the 11 x 11 cells, nuvie's screen and the model's view; [2] true: a frame first
+        if(lua_toboolean(L,2)) g->get_gui()->Display();
+        uint8 v[121]; const bool now=b->view_lights(v); std::string s=now?"1 ":"0 "; char e[4];
+        for(int i=0;i<121;i++) { snprintf(e,sizeof(e),"%02x",g->get_screen()->selftest_light(i%11,i/11)); s+=e; } s+=" ";
+        for(int i=0;now && i<121;i++) { snprintf(e,sizeof(e),"%02x",v[i]); s+=e; }
+        lua_pushstring(L,s.c_str()); return 1; }
     else if(!strcmp(op,"latent-clock")) { uint16 x,y; lua_pushboolean(L,g->get_map_window()->u6_latent_clock(x,y)); return 1; } // plan 116a (test only, read-only)
     else if(!strcmp(op,"save-dialog")) { g->get_event()->saveDialog(); return 0; } // plan 116a (test only): as ActionSaveDialog
     else if(!strcmp(op,"bar-show")) { g->get_command_bar()->Show(); return 0; } // plan 116 (test only): as Game.cpp 415 after the hook
