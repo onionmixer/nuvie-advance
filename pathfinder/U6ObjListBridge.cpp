@@ -156,11 +156,12 @@ U6ObjListBridge::U6ObjListBridge() : arma_sel(-1), queries(0), query_diffs(0), m
     tele_started = false; tele_parking = false;
     U6Facing::ds_past() = []() -> const uint8_t * { static uint8 v[0x108]; U6ObjListBridge::get()->sched_ds1a2(v); return v; };   // plan 113m M4
     atk_count = 0; atk_index = 0;   // plan 109i-42 §143b: ds:1A25 / ds:1A27 at the program start
-    moon[0] = moon[1] = moon[2] = moon[3] = 0; moon_hour = 0xFF; moon_load_pending = moon_load_changed = false; rest_owner = false;
+    moon[0] = moon[1] = moon[2] = moon[3] = 0; moon_hour = 0xFF; moon_load_pending = false; rest_owner = false;
 }
 
 void U6ObjListBridge::reset()
 {
+    moon_load_pending = false;                           // plan 114a-4: a load that failed half way leaves none for the next
     if(Game::get_game() && Game::get_game()->get_event())
         Game::get_game()->get_event()->u6_tk_drop_alt(); // [U6 orig] 0x23EB2: discard this target's unfinished character
     rest_owner = false; xray_owner = false;
@@ -609,11 +610,8 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
         for(int i = 0; i < 4; i++) moon[i] = objlist->read1();
         objlist->seek(0x1C11);
         int time_stop = objlist->read1();
-        objlist->seek(0x1BF4);
-        int hour = objlist->read1(), day = objlist->read1();
         objlist->seek(save_pos);
-        moon_load_pending = time_stop == 0;
-        moon_load_changed = time_stop == 0 && moon_update(day, hour);
+        moon_load_pending = time_stop == 0;              // (the hour cache ds:0369 is compared there: load_turn)
     }
     dump("A");
     if(getenv("U6_OBJLIST_TRACE"))
@@ -13495,17 +13493,15 @@ bool U6ObjListBridge::moon_update(int day, int hour)
     return true;
 }
 
-/* [U6 orig] plan 109i-42 §31: the rest of the load's 0x13305(0) for the wind - the changed hour's 0x39255 (the load set
- * ds:04C0 = 0x91 at 0x149E8) with 0x132A6(1), then 0x132A6(0); run after Weather has read the saved wind */
-void U6ObjListBridge::load_wind_turn()
+/* [U6 orig] plan 114a-4: the load's end 0x13305(0) (149D7, 1190E:11F64), the zero-minute turn as after a teleport: the things the party
+ * wears, 0x12F9B on every actor's square, the moon and the wind (after Weather has read them), the light. Not in a time stop. */
+void U6ObjListBridge::load_turn()
 {
     if(!moon_load_pending)
         return;
     moon_load_pending = false;
-    Weather *w = Game::get_game()->get_weather();
-    if(moon_load_changed)
-        w->u6_wind_turn(1);
-    w->u6_wind_turn(0);
+    if(!Game::get_game()->get_script()->call_advance_time(0) && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST load: 0x13305(0) refused\n");
 }
 
 /* [U6 orig] plan 109i-42-2b-3: 0x1887A(i) - Gate Travel and the blue gate: 0x2B1AC in combat (0x18881), the moonstone
@@ -22911,14 +22907,10 @@ bool U6ObjListBridge::view_load()
 {
     if(!shadow || view_ds.empty() || cmd_on || !txns.empty())
         return shadow;
-    if(!effect_render(true))
-        return false;
-    if(Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) != 0)
-        return true;
-    return view_light_turn(party_lit_torch());
+    return effect_render(true);
 }
 
-/* view_load's reduced 0x13305 actor loop: a party member has a readied lit torch with fuel */
+/* (the self-tests' question; the load's turn walks them itself, plan 114a-4) a party member has a readied lit torch with fuel */
 bool U6ObjListBridge::party_lit_torch()
 {
     Party *party = Game::get_game()->get_party();

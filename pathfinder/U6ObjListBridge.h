@@ -187,11 +187,11 @@ public:
     uint16 effect_idle_enable() const { return idle_enable; }
     void effect_idle_state(uint16 counter, uint16 enable) { idle_counter = counter; idle_enable = enable; }
     bool tiles_before_idle(); // true: active U6 or a display scope owns/froze this tile step
-    bool view_load();                 // [U6 orig] the load's end 0x14ED7 + 0x13305(0)'s light part (plan 109i-29c)
+    bool view_load();                 // [U6 orig] the load's 0x14ED7 (plan 109i-29c)
     void view_special_set(uint16 v) { view_special = v; } // [U6 orig] ds:05E8 (plan 109i-31)
     int view_available(uint8 a, const char *site); // [U6 orig] 0x1EE03 on the view image (plan 109i-30); -1: no view image
     bool view_light_byte(uint8 &l) const { if(view_ds.empty()) return false; l = view_light; return true; } // OBJLIST 0x1BFC
-    bool party_lit_torch();           // view_load's torch input (plan 109i-42 §153: readied lit torch with fuel)
+    bool party_lit_torch();           // test only (plan 109i-42 §153: readied lit torch with fuel)
     bool view_light_turn(bool torch); // [U6 orig] 0x13959..0x13A0E (plan 109i-29b); false: the full frame was refused
     void view_pass(); void view_tile(int mode, int row, int col, int tile); void flash_screen() { if(shadow) scr_capture(); screen_exchange = 0; }   // plan 113l: 0x2C20F's calls
     bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
@@ -600,8 +600,8 @@ public:
     std::string panel_state(bool pixels);          // (test only)
     bool moon_update(int day, int hour);           // true: the hour differed from the cache (0x13873's branch)
     bool gate_travel(int i);
-    bool moon_load_pending, moon_load_changed;     // plan 109i-42 §31: the load's 0x13305(0) wind part, after Weather's load
-    void load_wind_turn();
+    bool moon_load_pending;                        // the load's 0x13305(0) is still to come (no time stop)
+    void load_turn();                              // plan 114a-4
     // [U6 orig] plan 109i-43-1: the rest 0x3A1DD - its campfire 0x3A475 (*campfire: nuvie's object, also when it stopped
     // after making it), one gathering pass 0x3A48B..0x3A4E6 (1 someone stepped, 0 nobody, -1 stopped) and a frame
     // 0x1CB82 + 0x12C6C

@@ -317,8 +317,6 @@ bool SaveGame::load_objlist()
  }
  
  weather->load(&objlist);
- if(game->get_game_type() == NUVIE_GAME_U6)
-   U6ObjListBridge::get()->load_wind_turn(); // [U6 orig] the load's 0x13305(0) wind part (plan 109i-42 §31)
  
  command_bar->set_combat_mode(party->is_in_combat_mode()); // update CommandBar
  command_bar->load(&objlist);
@@ -358,7 +356,8 @@ bool SaveGame::load_objlist()
       if(amg->get_actor(0) && amg->get_actor(0)->get_worktype() >= 0x80)
         amg->get_actor(0)->u6_set_worktype_byte(0);
     }
-    bridge->music_select(); // [U6 orig] plan 109i-42 §272: 0x149D7 (and the start 0x1190E) end with 09A8
+    if(!game->get_save_manager() || !game->get_save_manager()->u6_load_is_startup())
+      bridge->music_select(); // [U6 orig] plan 109i-42 §272: 0x149D7's 09A8, before its 0x13305(0)
     if(!map_window->u6_center_word(cx, cy, z)) return false;
     Actor *selected = player->get_actor();
     if(selected && selected->get_x() == cx && selected->get_y() == cy && selected->get_z() == z)
@@ -372,7 +371,13 @@ bool SaveGame::load_objlist()
    }
 
  if(game->get_game_type() == NUVIE_GAME_U6)
-   U6ObjListBridge::get()->view_load(); // [U6 orig] 0x14ED7 0x18F86, 0x13305(0)'s light level (plan 109i-29c)
+   {
+    bridge->view_load(); // [U6 orig] 0x14ED7 0x18F86 (plan 109i-29c)
+    bridge->load_turn(); // [U6 orig] plan 114a-4: 0x13305(0)
+    if(bridge->generation() != generation) return true;
+    if(original && game->get_save_manager() && game->get_save_manager()->u6_load_is_startup())
+      bridge->music_select(); // [U6 orig] 0x1190E: 09A8 comes after 0x13305(0)
+   }
 
  if(!u6_quiet)
    scroll->display_string("\nGame Loaded\n\n");
