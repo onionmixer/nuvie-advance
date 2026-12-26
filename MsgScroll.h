@@ -123,6 +123,11 @@ protected:
  std::string input_buf;
  bool permit_inputescape; // can RETURN or ESCAPE be used to escape input entry
  bool input_escaped; // the last text input was ended with ESCAPE (U6 inventory Move: 0x1737A sets ds:04AD)
+ MsgLine *u6_input_line; // plan 123: where the open (or last) line input began: the line, its length (only compared, never read)
+ uint32 u6_input_col;
+ bool u6_input_panel;
+ void u6_line_mark();
+ void u6_line_erase();
  bool input_keyboard_only; // this text input ignores mouse buttons (set_input_keyboard_only, reset by set_input_mode)
  uint16 input_max_length; // opt-in ASCII editor limit; 0 preserves unrestricted input
  // [U6 orig] plan 109 §513 W6-1b-0: the original reader of this input - the line editor 0x1737A (free text: quantity,
@@ -201,6 +206,7 @@ private:
   cursor_y = 0; line_count = 0; display_pos = 0; capitalise_next_letter = false;
   just_displayed_prompt = false; scrollback_height = MSGSCROLL_SCROLLBACK_HEIGHT;
   discard_whitespace = false; left_margin = 0;
+  u6_input_line = NULL; u6_input_col = 0; u6_input_panel = false;
  }
  ~MsgScroll();
 
@@ -283,6 +289,7 @@ private:
  bool is_input_open() { return input_mode; } // (the self-test answer hook, plan 110c-4)
  void set_input_keyboard_only() { input_keyboard_only = true; }
  void set_input_max_length(uint16 n) { input_max_length = n; }
+ void u6_line_rewind(); // plan 123: 0x174CF back to where the last line input began
  void u6_edit_image(const uint8 **img, const bool **set) const { *img = u6_ed_img; *set = u6_ed_set; } // plan 109 §513 2b C3c
  bool u6_line_input() const { return input_mode && u6_line_reader; }   // plan 109 §513 W6-1b-0: 0x1737A reads
  void u6_end_page_break() { process_page_break(); }                    // plan 109 §513 W6-1b-1a: any key ends it

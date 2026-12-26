@@ -585,7 +585,7 @@ void ActionToggleFps(int const *params)
 
 void ActionToggleAudio(int const *params)
 {
-	bool audio = !GAME->get_sound_manager()->is_audio_enabled();
+	bool audio = !GAME->get_sound_manager()->get_audio_setting();
 	GAME->get_sound_manager()->set_audio_enabled(audio);
 	new TextEffect(audio ? "Audio enabled" : "Audio disabled");
 }
@@ -626,7 +626,7 @@ void ActionU6SoundToggle(int const *params)
 	if(!u6_at_command_prompt())
 		return;
 	SoundManager *sm = GAME->get_sound_manager();
-	bool audio = !sm->is_audio_enabled();
+	bool audio = !sm->get_audio_setting();
 	// [U6 orig] plan 109i-42 §274: off -> 091A(0) first (0x1443F); on -> 2C72 = 1, then 09A8 (0x14462)
 	if(!audio && U6ObjListBridge::get()->active())
 		U6ObjListBridge::get()->song_request(0);

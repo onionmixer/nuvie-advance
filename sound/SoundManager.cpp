@@ -625,7 +625,7 @@ void SoundManager::update_map_sfx ()
 
   // [U6 orig] game.exe's sound flag [2C72] (Ctrl-Z, plan 88) keeps every sound quiet, so with the sound or the
   // effects off the looping map sounds stop too
-  if(sfx_enabled == false || audio_enabled == false
+  if(sfx_enabled == false || !is_audio_enabled()
      || (game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_owns_idle()))
   {
     std::list < SoundManagerSfx >::iterator it;
@@ -786,7 +786,7 @@ void SoundManager::update()
 bool SoundManager::playU6AmbientProgram(U6AmbientPcm::Program *program)
 {
   std::unique_ptr<U6AmbientPcm::Program> owned(program);
-  if(!program || !program->ready() || !audio_enabled || !sfx_enabled || !mixer || !mixer->getMixer()->isReady()) return false;
+  if(!program || !program->ready() || !is_audio_enabled() || !sfx_enabled || !mixer || !mixer->getMixer()->isReady()) return false;
   if(!program->samples()) return true;
   // [U6 orig] plan 113f: the game waits for the sound's own length (0x3B8AA), not for the device's buffers. The stream is
   // ours, never the channel's (a full mixer deletes the channel at once).
@@ -902,8 +902,8 @@ bool SoundManager::isSoundPLaying(Audio::SoundHandle handle)
 
 bool SoundManager::playInstrumentNote(uint8 voice, uint16 freq)
 {
-	if(game_type == NUVIE_GAME_U6 && audio_enabled && (voice == 19 || voice == 20)) U6ObjListBridge::get()->code_delay(true, 1);	// plan 113s S3c-4
-	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
+	if(game_type == NUVIE_GAME_U6 && is_audio_enabled() && (voice == 19 || voice == 20)) U6ObjListBridge::get()->code_delay(true, 1);	// plan 113s S3c-4
+	if(m_SfxManager == NULL || !is_audio_enabled() || sfx_enabled == false)
 		return false;
 	return m_SfxManager->playInstrumentNote(voice, freq, sfx_volume);
 }
@@ -922,10 +922,10 @@ static bool u6_noise(uint16 id, bool on)      // false: the shadow list stopped
 
 bool SoundManager::playSfx(uint16 sfx_id, bool async)
 {
-	if(game_type == NUVIE_GAME_U6) u6_noise(sfx_id, audio_enabled);
+	if(game_type == NUVIE_GAME_U6) u6_noise(sfx_id, is_audio_enabled());
 	if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST SFX %u\n", (unsigned)sfx_id); // plan 109i-42 §194: before the audio-off return
 
-	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
+	if(m_SfxManager == NULL || !is_audio_enabled() || sfx_enabled == false)
 		return false;
 
 	if(async)
@@ -957,9 +957,9 @@ bool SoundManager::playSfx(uint16 sfx_id, bool async)
  * idle / tile processing as every checked wait does; the audio already started is not stopped. */
 int SoundManager::playSfxChecked(uint16 sfx_id)
 {
-	if(game_type == NUVIE_GAME_U6 && !u6_noise(sfx_id, audio_enabled)) return 0;
+	if(game_type == NUVIE_GAME_U6 && !u6_noise(sfx_id, is_audio_enabled())) return 0;
 	if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST SFX %u\n", (unsigned)sfx_id); // plan 109i-42 §194
-	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
+	if(m_SfxManager == NULL || !is_audio_enabled() || sfx_enabled == false)
 		return 1;
 	if(!m_SfxManager->playSfx(sfx_id, sfx_volume))
 		return 1;

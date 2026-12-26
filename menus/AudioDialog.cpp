@@ -117,7 +117,7 @@ bool AudioDialog::init() {
 		sfxVol_selection = 11;
 	}
 
-	audio_button = new GUI_TextToggleButton(this, colX[0], buttonY, 70, height, enabled_text, 2, sm->is_audio_enabled(), font, BUTTON_TEXTALIGN_CENTER, this, 0);
+	audio_button = new GUI_TextToggleButton(this, colX[0], buttonY, 70, height, enabled_text, 2, sm->get_audio_setting(), font, BUTTON_TEXTALIGN_CENTER, this, 0);
 	AddWidget(audio_button); 
 	button_index[last_index] = audio_button;
 
@@ -258,7 +258,7 @@ GUI_status AudioDialog::callback(uint16 msg, GUI_CallBack *caller, void *data) {
 		config->set("config/audio/stop_music_on_group_change", group_b->GetSelection() ? "yes" : "no");
 
 		config->set("config/audio/enable_sfx", sfx_button->GetSelection() ? "yes" : "no");
-		if(audio_button->GetSelection() != sm->is_audio_enabled())
+		if(audio_button->GetSelection() != sm->get_audio_setting())
 			sm->set_audio_enabled(audio_button->GetSelection());
 		config->set("config/audio/enabled", audio_button->GetSelection() ? "yes" : "no");
 

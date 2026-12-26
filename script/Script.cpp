@@ -10183,11 +10183,7 @@ static int nscript_wizard_eye_effect(lua_State *L)
 
 	AsyncEffect *e = new AsyncEffect(new WizardEyeEffect(loc, duration));
 	e->run(EFFECT_PROCESS_GUI_INPUT);
-	// [U6 orig] plan 109 §513 C1a: 24A61.c 47-48 - the eye's end: 0x1E272(roster[04B3]) when 04C0 is 0x92
-	ViewManager *vm = Game::get_game()->get_view_manager();
-	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && vm && vm->get_current_view() == (View *)vm->get_inventory_view())
-		{ vm->u6_cache_count_member(); vm->u6_cache_fill_member(); vm->u6_e70f_1e272(); } // (C2a: 0x1E272 fills the slots; 2b: 07CE corrected, the cells - no redraw, recorded)
-
+	WizardEyeEffect::u6_panel_after();
 
 	return 0;
 }
@@ -11543,26 +11539,10 @@ static int nscript_u6_view_step(lua_State *L)
 	int exch = (int)luaL_checkinteger(L, 5);
 	bool on = lua_toboolean(L, 6);
 	U6ObjListBridge *b = U6ObjListBridge::get();
-	MapWindow *mw = game->get_map_window();
-	b->view_special_set(special);
-	mw->u6_centre_override(on, x, y);
-	bool active = b->active();
-	unsigned gen = b->generation();
-	bool ok = true;
-	if(exch == 1) b->effect_exchange(1);
-	if(active) ok = b->effect_render(false);
-	game->get_obj_manager()->u6_update(x, y, z, false);
-	if(active && ok)
-	{
-		if(!b->active() || b->generation() != gen)
-			ok = false;
-		else
-		{
-			b->effect_pending(1);
-			if(exch == 2) b->effect_exchange(1);
-			ok = b->effect_dispatch(false, true) == U6ObjListBridge::EFFECTS_DONE;
-		}
-	}
+	game->get_map_window()->u6_centre_override(on, x, y);
+	// plan 123: the telescope runs from its direction to its end without a wait - no idle pass in the frames nuvie shows between its steps
+	b->view_owner = special != 0;
+	const bool ok = b->view_pass(x, y, z, special, exch);
 	if(getenv("U6_OBJLIST_TRACE"))
 		fprintf(stderr, "U6OBJLIST view step %d,%d,%d special %d exch %d centre %s: %s\n", x, y, z, special, exch,
 		        on ? "set" : "actor", ok ? "ok" : "refused");

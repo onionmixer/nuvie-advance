@@ -171,7 +171,7 @@ void U6ObjListBridge::reset()
     moon_load_pending = false;                           // plan 114a-4: a load that failed half way leaves none for the next
     if(Game::get_game() && Game::get_game()->get_event())
         Game::get_game()->get_event()->u6_tk_drop_alt(); // [U6 orig] 0x23EB2: discard this target's unfinished character
-    rest_owner = false; xray_owner = false;
+    rest_owner = false; xray_owner = false; view_owner = false; eye_rec = -1; eye_obj = NULL;
     if(shadow && m) inactive_pending = m->dat17b0; // only the live model is authoritative
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
     sched_fallback = false; // the load's own updateSchedules sets nuvie's schedule state
@@ -18987,6 +18987,77 @@ void U6ObjListBridge::omon_word(int r, int w)
     if(!shadow || r < 0x100 || r >= U6ObjList::N) return;
     m->objw[r] = w & 0xFFFF;
     if(rec_obj[r]) { rec_obj[r]->obj_n = w & 0x3FF; rec_obj[r]->frame_n = (w >> 10) & 0x3F; }
+}
+
+/* [U6 orig] plan 109i-32 / 123: one pass of a moved centre (the telescope 0x35127, the Wizard Eye 0x24A61): ds:05E8, 0x1CB82, 0x1838C on
+ * the centre, 0x12C6C; ds:2A48 = 1 before the first call (exch 1) or before the last (exch 2). The caller has set the centre */
+bool U6ObjListBridge::view_pass(uint16 x, uint16 y, uint8 z, uint16 special, int exch)
+{
+    const bool was = active();
+    const unsigned gen = generation();
+    view_special_set(special);
+    sync_centre();
+    if(exch == 1) effect_exchange(1);
+    bool ok = !was || effect_render(false);
+    Game::get_game()->get_obj_manager()->u6_update(x, y, z, false);
+    if(!was || !ok) return ok;
+    if(!active() || generation() != gen) return false;
+    effect_pending(1);
+    if(exch == 2) effect_exchange(1);
+    return effect_dispatch(false, true) == EFFECTS_DONE;
+}
+
+bool U6ObjListBridge::eye_live() const
+{
+    return shadow && eye_rec >= 0 && eye_obj && rec_obj[eye_rec] == eye_obj && (m->objw[eye_rec] & 0x3FF) == 0x34;
+}
+
+void U6ObjListBridge::eye_make(uint16 x, uint16 y, uint8 z)
+{
+    eye_rec = -1; eye_obj = NULL;
+    if(!shadow) return;
+    sync_payload();
+    if(!shadow) return;
+    if(m->obj_free_n == 0) { stop("wizard eye: no free record (0x1A80C's -1 is moved and deleted)"); return; }
+    const int r = m->obj_free;
+    if(r < 0x100) { stop("wizard eye: its record is an actor's"); return; }
+    Obj *o = new Obj();
+    o->obj_n = 0x34; o->x = x; o->y = y; o->z = z; o->qty = 1; o->quality = 0; o->status = OBJ_STATUS_TEMPORARY;
+    txn_begin(U6OL_CLEANUP);
+    Game::get_game()->get_obj_manager()->add_obj(o, OBJ_ADD_TOP);
+    mirror_create_on_map(o, z, y, x, 1, 0, 0x34);
+    txn_end();
+    eye_rec = r; eye_obj = o; eye_x = x; eye_y = y; eye_z = z;
+    if(shadow && rec_obj[r] != o) stop("wizard eye: it got another record");
+}
+
+void U6ObjListBridge::eye_move(uint16 x, uint16 y)
+{
+    if(!shadow) return;
+    if(!eye_live()) { stop("wizard eye: its record is another thing now"); return; }
+    omon_move(eye_rec, x, y);
+    if(shadow) { eye_x = x; eye_y = y; }
+}
+
+void U6ObjListBridge::eye_unmake()
+{
+    if(shadow && eye_live()) omon_unmake(eye_rec);
+    else if(shadow && eye_rec >= 0) stop("wizard eye: its record is another thing now");
+    else if(!shadow && eye_obj)
+    {   // (the list stopped under the eye: nuvie's object is still where it was last put, unless its block went)
+        ObjManager *om = Game::get_game()->get_obj_manager();
+        U6LList *l = om->get_obj_list(eye_x, eye_y, eye_z);
+        for(U6Link *k = l ? l->start() : NULL; k; k = k->next)
+            if((Obj *)k->data == eye_obj && eye_obj->obj_n == 0x34)
+            {
+                Obj *o = eye_obj;
+                if(o->status & OBJ_STATUS_TEMPORARY) om->temp_obj_list_remove(o);
+                om->unlink_from_engine(o, false);
+                delete_obj(o);
+                break;
+            }
+    }
+    eye_rec = -1; eye_obj = NULL;
 }
 
 bool U6ObjListBridge::omon_unmake(int r)                 // 0x1AC65: its things to its square, the record to the object chain

@@ -1436,6 +1436,7 @@ bool U6UseCode::use_rune(Obj *obj, UseCodeEvent ev)
     }
     if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST RUNE terminal-message=%d\n",result);
     scroll->display_string(result == U6Rune::WRONG ? "\nWrong mantra!\n" : result == U6Rune::DONE ? "\nDone\n" : "\nNo effect\n");
+    scroll->display_string("\n"); // [U6 orig] plan 123: the prompt's own line break (0x14618)
     scroll->display_prompt();
  }
  return true;
@@ -2220,15 +2221,18 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
     }
     else if(ev == USE_EVENT_MESSAGE && items.string_ref)
     {
-        scroll->display_string("\n");
         if(!get_wish) // answered with Y/N
         {
+            scroll->display_string("\n");
             // Y:
             if(*items.string_ref == "y" || *items.string_ref == "Y")
             {
                 scroll->display_string("Wish for: ");
                 // get string
                 scroll->set_input_mode(true);
+                scroll->set_input_keyboard_only();
+                if(game->is_orig_style())
+                    scroll->set_input_max_length(9); // [U6 orig] plan 123: 0x34570
                 scroll->request_input(this, obj);
                 get_wish = true;
             }
@@ -2248,7 +2252,7 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
             // meat portion 0x81 for the actor 0x2F698 by 0x1B701's rule ".\n".
             get_wish = false;
             static const char *words[5] = { "Food", "Mutton", "Wine", "Fruit", "Meat" };
-            const char *wish = items.string_ref->c_str();
+            const char *wish = scroll->was_input_escaped() ? "" : items.string_ref->c_str(); // (ESC: 0x173CE)
             bool match = wish[0] == '\0';
             for(int i = 0; i < 5 && !match; i++)
                 match = strcasecmp(wish, words[i]) == 0;
@@ -2271,6 +2275,7 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
                 }
             }
             game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3452B's tail
+            scroll->display_string("\n"); // (plan 123: the prompt's own line break)
             scroll->display_prompt();
             return(true);
         }
@@ -2354,47 +2359,43 @@ bool U6UseCode::use_rubber_ducky(Obj *obj, UseCodeEvent ev)
     return(true);
 }
 
+// [U6 orig] plan 123: 0x2F895 modes 1 / 2 - the first character that is no digit decides: the axis' letter ends the number at once, any
+// other (and none at all: 0x2F936) gives 100
 sint16 U6UseCode::parseLatLongString(U6UseCodeLatLonEnum mode, std::string *input)
 {
-	uint16 len = input->length();
-	sint16 val = 0;
-	for(uint16 i=0;i<len;i++)
+	uint16 val = 0;
+	for(size_t i=0;i<input->length();i++)
 	{
-		char c = (*input)[i];
+		const char c = (*input)[i];
 		if(c < '0' || c > '9')
 		{
-			c = toupper(c);
-			if(mode == LAT)
-			{
-				if(c == 'N' || c == 'S')
-				{
-					if(c == 'N')
-						val = -val;
-				}
-				else
-				{
-					val = 100;
-				}
-			}
-			else
-			{
-				if(c == 'E' || c == 'W')
-				{
-					if(c == 'W')
-						val = -val;
-				}
-				else
-				{
-					val = 100;
-				}
-			}
-			break;
+			const char u = toupper((unsigned char)c);
+			if(u == (mode == LAT ? 'S' : 'E'))
+				return (sint16)val;
+			return u == (mode == LAT ? 'N' : 'W') ? -(sint16)val : 100;
 		}
-
-		val = val * 10 + (*input)[i] - 48;
+		val = val * 10 + c - 48;
 	}
 
-	return val;
+	return 100;
+}
+
+// [U6 orig] plan 123: 0x35051 / 0x3508E - at most four characters, keys only
+void U6UseCode::u6_ball_read(Obj *obj)
+{
+	scroll->set_input_mode(true);
+	scroll->set_input_keyboard_only();
+	if(game->is_orig_style())
+		scroll->set_input_max_length(4);
+	scroll->request_input(this, obj);
+}
+
+// [U6 orig] plan 123: 0x350AF - "0   " over the answer, then the Use's end
+void U6UseCode::u6_ball_refused()
+{
+	scroll->u6_line_rewind();
+	scroll->display_string("0   \n\n");
+	scroll->display_prompt();
 }
 
 /* USE: Crystal ball
@@ -2418,48 +2419,48 @@ bool U6UseCode::use_crystal_ball(Obj *obj, UseCodeEvent ev)
     		{
     			scroll->display_string("\n");
     			if(game->get_script()->call_actor_wound_msg(actor))
+    			{
+    				scroll->display_string("\n"); // (plan 123: the prompt's own line break)
     				scroll->display_prompt();
+    			}
     		}
     		return false;
     	}
 
     	game->get_event()->u6_focus2_erase(0); // [U6 orig] plan 109 S14b-3: 0x34FC5:18-22 after the saving roll
     	mode = GET_LAT;
-    	scroll->display_string("Enter degrees followed by N, S, E or W.\n\nAt latitude=");
-    	scroll->set_input_mode(true);
-    	scroll->request_input(this, obj);
+    	scroll->display_string("\nEnter degrees followed by N, S, E or W.\n\nAt latitude="); // [U6 orig] ds:2753, ds:277D
+    	u6_ball_read(obj);
 
         return(false);
     }
     else if(ev == USE_EVENT_MESSAGE && items.string_ref)
     {
+		std::string answer = scroll->was_input_escaped() ? std::string() : *items.string_ref; // (ESC: 0x173CE)
 		if(mode == GET_LAT)
 		{
-			sint16 lat = parseLatLongString(LAT, items.string_ref);
+			sint16 lat = parseLatLongString(LAT, &answer);
 			if(lat > 80 || lat < -44)
 			{
-				scroll->display_string("\n\n");
-				scroll->display_prompt();
+				u6_ball_refused();
 				return false;
 			}
 
 			loc.y = lat * 8 + 360;
 			scroll->display_string("\n");
 			scroll->display_string("  longitude=");
-    		scroll->set_input_mode(true);
-    		scroll->request_input(this, obj);
+    		u6_ball_read(obj);
     		mode = GET_LON;
 		}
 		else if(mode == GET_LON)
 		{
-			scroll->display_string("\n");
-			sint16 lon = parseLatLongString(LON, items.string_ref);
+			sint16 lon = parseLatLongString(LON, &answer);
 			if(lon > 88 || lon < -37)
 			{
-				scroll->display_string("\n\n");
-				scroll->display_prompt();
+				u6_ball_refused();
 				return false;
 			}
+			scroll->display_string("\n"); // [U6 orig] 0x350CD
 
 			loc.x = lon * 8 + 304;
 
@@ -2470,9 +2471,14 @@ bool U6UseCode::use_crystal_ball(Obj *obj, UseCodeEvent ev)
 				loc.y = loc.y / 4;
 			}
 
+			// [U6 orig] 0x350D2 / 0x3511B: ds:2C72 (the sound) off while the eye runs
+			game->get_sound_manager()->u6_sound_off = true;
 			AsyncEffect *e = new AsyncEffect(new WizardEyeEffect(loc, 0x28));
 			e->run(EFFECT_PROCESS_GUI_INPUT);
-			scroll->display_string("\nDone\n\n");
+			game->get_sound_manager()->u6_sound_off = false;
+			scroll->display_string("\nDone\n");
+			WizardEyeEffect::u6_panel_after();
+			scroll->display_string("\n");
 			scroll->display_prompt();
 		}
 

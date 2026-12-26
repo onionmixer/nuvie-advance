@@ -4,7 +4,7 @@ function use_telescope(obj, actor)
 	if obj.on_map == true then
 		mapwindow_center_at_location(obj.x, obj.y, obj.z)
 	else -- FIXME - should probably work in the inventory (can't be done without cheating though)
-		print("Not usable\n")
+		print("\nNot usable\n")
 		return
 	end
 	-- [U6 orig] use_telescope 0x35127 (plan 109i-32): the centre ds:2C56/2C58 jumps to the telescope - 0x1CB82,
@@ -65,7 +65,6 @@ function use_obj(obj, actor)
 	if type(usecode_table[obj.obj_n]) == "function" then
 		local func = usecode_table[obj.obj_n]
 		if func ~= nil then
-			print("\n")
 			func(obj, actor)
 		end
 	else

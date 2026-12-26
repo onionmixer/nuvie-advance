@@ -894,10 +894,11 @@ void Game::update_once(bool process_gui_input, bool run_converse)
     // plan 109 §513 PB-4b-5c-5b-17: Wizard Eye's reads - the keys kept while a held button moves it, its events no further than its end (asked before
     // the end below: what is queued then is the command loop's, not the spell's script's still running under this call)
     const bool eye = process_gui_input && map_window->u6_wizard_eye_active() && event->u6_cursor_active();
-    if(map_window->u6_eye_end_pending && map_window->u6_wizard_eye_active() && map_window->u6_eye_shown)
-      map_window->u6_wizard_eye_finish();
+    const bool eye_ended = map_window->u6_eye_end_pending && map_window->u6_wizard_eye_active() && map_window->u6_eye_shown;
+    if(eye_ended)
+      map_window->u6_wizard_eye_finish(); // (plan 123: its last 0x12C6C, 0x24BB7 - then the caller goes on in this frame, no idle pass before it)
     if(game_type==NUVIE_GAME_U6) view_manager->u6_mouse_begin(); // plan 109 §513 W6-1b-2b-2a: FUN_3af3_0000's first poll
-    if(process_gui_input && !event->u6_idle_input_poll()) return; // refused prefix owns this frame
+    if(process_gui_input && !eye_ended && !event->u6_idle_input_poll()) return; // refused prefix owns this frame
 
     // plan 109 §513 R2b-2b3b-1f (test only): the op eye-keys' queue - one key per frame the eye has shown (MapWindow::Display), so
     // each move's compose runs before the next key; empty in play

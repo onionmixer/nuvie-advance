@@ -246,7 +246,7 @@ bool Event::u6_idle_input_poll()
     if((size_t)n<keys.size())
     {
       // [U6 orig] plan 109i-43: the rest owns the game (its own 0x1CB82 / 0x12C6C), the input loop is not running
-      if(U6ObjListBridge::get()->rest_owner || U6ObjListBridge::get()->xray_owner) return true;
+      if(U6ObjListBridge::get()->rest_owner || U6ObjListBridge::get()->xray_owner || U6ObjListBridge::get()->view_owner) return true;
       U6ObjListBridge::get()->effect_input_idle();
       if(!game->anims_paused() && U6ObjListBridge::get()->effect_dispatch()==U6ObjListBridge::EFFECTS_REFUSED) return false;
       if(!game->anims_paused()) U6ObjListBridge::get()->palette_tick(); // [U6 orig] plan 109 S6-0: 0x15553 0x114D0 after 0x12C6C
@@ -3621,6 +3621,8 @@ bool Event::u6_move_inv_start(Obj *obj) {
   u6_inv_asking_qty = true;
   get_scroll_input(NULL, true, false, false); // [U6 orig] 0x1737A takes any printable character
   scroll->set_input_keyboard_only(); // [U6 orig] 0x1737A ignores the mouse (plan 42)
+  if (game->is_orig_style())
+    scroll->set_input_max_length(4); // [U6 orig] plan 123: 0x30AE4
   return true;
 }
 
@@ -3656,6 +3658,7 @@ uint16 Event::u6_quantity_answer(const std::string &str, bool escaped, uint16 un
     return units;
   }
   if (v > (sint16)units || v == 0 || v == -2) {
+    scroll->u6_line_rewind(); // [U6 orig] plan 123: 0x30B3D - the column after the question
     scroll->display_string("0   \n");
     return 0;
   }
@@ -4779,6 +4782,8 @@ bool Event::u6_drop_select(Obj *obj) {
   u6_drop_asking = true;
   get_scroll_input(NULL, true, false, false);
   scroll->set_input_keyboard_only(); // [U6 orig] 0x1737A ignores the mouse (plan 42)
+  if (game->is_orig_style())
+    scroll->set_input_max_length(4); // [U6 orig] plan 123: 0x30AE4
   return true;
 }
 
@@ -10458,7 +10463,10 @@ void Event::cancelAction() {
     } else {
       if (usecode) {
         if (usecode->is_script_running()) {
-          if (!game->is_new_style()
+          // [U6 orig] plan 123: 0x35197 - no direction for the telescope (U6's one use script): the panel stays as it is
+          if (!game->is_new_style() && game->get_game_type() == NUVIE_GAME_U6)
+            view_manager->get_inventory_view()->release_focus();
+          else if (!game->is_new_style()
               && game->get_party()->get_leader() != -1) //FIXME consolidate this logic with magic script logic above
           {
             view_manager->get_inventory_view()->release_focus();

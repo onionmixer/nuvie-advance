@@ -2391,7 +2391,10 @@ PauseEffect::PauseEffect()
 {
     this->pause_world();
     // FIXME: need a way to detect any keyboard/mouse input
-    game->get_scroll()->set_input_mode(true, "\n", true);
+    const bool u6_any = game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style();
+    game->get_scroll()->set_input_mode(true, u6_any ? NULL : "\n", true);
+    if(u6_any)
+        game->get_scroll()->u6_set_key_wait(); // [U6 orig] plan 123: 0x39C16 reads one key (0x17099), whatever it is
     game->get_scroll()->request_input(this, 0);
 }
 
@@ -2409,6 +2412,14 @@ uint16 PauseEffect::callback(uint16 msg, CallBack *caller, void *data)
 WizardEyeEffect::WizardEyeEffect(MapCoord location, uint16 duration)
 {
 	game->get_map_window()->wizard_eye_start(location, duration, this);
+}
+
+void WizardEyeEffect::u6_panel_after()
+{
+	// [U6 orig] plan 109 §513 C1a: 24A61.c 47-48 - the eye's end: 0x1E272(roster[04B3]) when 04C0 is 0x92
+	ViewManager *vm = Game::get_game()->get_view_manager();
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && vm && vm->get_current_view() == (View *)vm->get_inventory_view())
+		{ vm->u6_cache_count_member(); vm->u6_cache_fill_member(); vm->u6_e70f_1e272(); } // (C2a: 0x1E272 fills the slots; 2b: 07CE corrected, the cells - no redraw, recorded)
 }
 
 uint16 WizardEyeEffect::callback(uint16 msg, CallBack *caller, void *data)
@@ -2436,6 +2447,8 @@ uint16 TextInputEffect::callback(uint16 msg, CallBack *caller, void *data)
     if(msg == MESG_INPUT_READY)
     {
     	input = *(std::string*)data;
+    	if(game->get_game_type() == NUVIE_GAME_U6 && game->get_scroll()->was_input_escaped())
+    		input.clear(); // [U6 orig] plan 123: 0x173CE - ESC leaves an empty line
         this->unpause_world();
         delete_self();
     }
@@ -2596,6 +2609,10 @@ void PeerEffect::u6_peer()
 void PeerEffect::delete_self()
 {
     map_window->set_overlay(NULL);
+    // [U6 orig] plan 123: 0x39C20 - 0x18F86 after the key, before the caller goes on
+    if(game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active() && !U6ObjListBridge::get()->effect_render(true)
+       && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST peer: the 0x18F86 at the end was not run\n");
     if(gem)
         game->get_usecode()->message_obj(gem, MESG_EFFECT_COMPLETE, this);
     else // FIXME: I don't want prompt display here, so it's also in UseCode,

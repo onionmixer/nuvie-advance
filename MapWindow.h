@@ -223,6 +223,7 @@ class MapWindow: public GUI_Widget
  bool u6_wizard_eye_active() { return is_wizard_eye_mode(); } // plan 109i-42-1
  void u6_wizard_eye_finish() { wizard_eye_stop(); } // plan 109 §513 W4: the pending end (Game::update_once)
  void u6_eye_moved();
+ bool u6_eye_pass(int what); // plan 123
  void u6_eye_go(sint8 d); // one move in direction d (0 N .. 7 NW)
  void u6_eye_feed_next(); // (test only)
  void u6_eye_feed_word(const std::string &w);
@@ -379,7 +380,7 @@ protected:
  bool tmpBufTileIsWall(uint16 x, uint16 y, uint8 direction);
 
  void wizard_eye_stop();
- void wizard_eye_update();
+ void wizard_eye_update(bool shown);
  void wizard_eye_end();
  bool is_wizard_eye_mode() { if(wizard_eye_info.moves_left != 0) return true; else return false; }
 

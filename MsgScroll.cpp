@@ -634,7 +634,8 @@ bool MsgScroll::parse_token(MsgText *token)
       //                 if(msg_line->total_length + token->length() == scroll_width) //we add a new line but write to the old line.
       //                    add_new_line();
 
-      if(msg_line->total_length == 0 && token->s[0] == ' ' && discard_whitespace) // discard whitespace at the start of a line.
+      if(msg_line->total_length == 0 && token->s[0] == ' ' && discard_whitespace && !(plain && u6_line_input())) // (plan 123: 0x15592 shows a typed one)
+      // discard whitespace at the start of a line.
       {
         u6_line_filled = 0; // ([U6 orig] the space took the full line's advance)
         return true;
@@ -735,6 +736,7 @@ void MsgScroll::clear_scroll()
 	}
 
 	msg_buf.clear();
+	u6_input_line = NULL;
 	line_count = 0;
 	u6_line_filled = 0;
   display_pos=0;
@@ -746,6 +748,8 @@ void MsgScroll::delete_front_line()
 {
 	MsgLine* msg_line_front = msg_buf.front();
 	msg_buf.pop_front();
+	if(msg_line_front == u6_input_line)
+		u6_input_line = NULL;
 	delete msg_line_front;
 }
 
@@ -881,11 +885,14 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
  if(input_mode == true)
  {
    input_escaped = false;
+   u6_line_mark();
+   u6_input_panel = false;
    memset(u6_ed_set, 0, sizeof(u6_ed_set)); // plan 109 §513 2b C3c: a new read's edit image (kept after the input closes)
    if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style())
      {
       if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6PANELFLUSH\n"); // (test only)
       Game::get_game()->get_view_manager()->u6_ptext.put(-1); // [U6 orig] plan 109 §513 C3-1b: 0x1737A's flush before the echo
+      u6_input_panel = true;
       Game::get_game()->get_view_manager()->u6_ptext_input = true;  // (stage 3d: the input waits - 0x154AE)
       Game::get_game()->get_view_manager()->u6_ptext_poll();
      }
@@ -1108,6 +1115,8 @@ GUI_status MsgScroll::KeyDown(SDL_Keysym key)
                                Game::get_game()->get_view_manager()->u6_ptext_key(); // (stage 3d: 0x154AE's space for the ESC key)
                                for(size_t k = 0; k < input_buf.length(); k++) Game::get_game()->get_view_manager()->u6_ptext_echo(8);
                               }
+                            else if(u6_line_reader)
+                              u6_line_erase(); // [U6 orig] plan 123: 0x173DB - the same on the scroll
                             // reset input buffer
                             input_escaped = true;
                             permit_input = NULL;
@@ -1479,6 +1488,8 @@ bool MsgScroll::input_buf_add_char(char c)
 
  // Add char to scroll buffer
 
+ if(u6_input_line == NULL && input_buf.length() == 1)
+   u6_line_mark(); // (the question may have waited for a page break when the input was opened)
  token.s.assign(&c, 1);
  token.font = font;
  token.color = get_input_font_color();
@@ -1487,6 +1498,45 @@ bool MsgScroll::input_buf_add_char(char c)
  parse_token(&token);
 
  return true;
+}
+
+void MsgScroll::u6_line_mark()
+{
+ u6_input_line = msg_buf.empty() || !holding_buffer.empty() ? NULL : msg_buf.back();
+ u6_input_col = u6_input_line ? u6_input_line->length() : 0;
+}
+
+/* [U6 orig] plan 123: the typed text off the scroll, back to the cell where the line input began. By that cell, not by the number of
+ * keys: a full line adds an empty one for the cursor, and a space at a line's start is not drawn */
+void MsgScroll::u6_line_erase()
+{
+ if(game_type != NUVIE_GAME_U6 || !Game::get_game()->is_orig_style() || u6_input_line == NULL
+    || std::find(msg_buf.begin(), msg_buf.end(), u6_input_line) == msg_buf.end())
+   return;
+ while(msg_buf.back() != u6_input_line)
+   {
+    delete msg_buf.back();
+    msg_buf.pop_back();
+   }
+ while(u6_input_line->length() > u6_input_col && !u6_input_line->text.empty())
+   u6_input_line->remove_char();
+ if(display_pos > 0 && msg_buf.size() < (uint32)display_pos + scroll_height)
+   display_pos = msg_buf.size() > scroll_height ? msg_buf.size() - scroll_height : 0;
+ u6_line_filled = 0;
+ scroll_updated = true;
+}
+
+/* [U6 orig] plan 123: 0x174CF to the row and column the question ended at (the crystal ball's 0x350B6, the quantity's 0x30B3D): what is
+ * printed next covers the typed text (at most 4 characters, "0   "). Nothing to do after ESC: 0x173DB went back there */
+void MsgScroll::u6_line_rewind()
+{
+ if(input_escaped)
+   return;
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ if(u6_input_panel && vm && vm->u6_ptext_diverting())
+   for(size_t k = 0; k < input_buf.length(); k++) vm->u6_ptext_echo(8);
+ else
+   u6_line_erase();
 }
 
 bool MsgScroll::input_buf_remove_char()
@@ -1500,6 +1550,18 @@ bool MsgScroll::input_buf_remove_char()
        Game::get_game()->get_view_manager()->u6_ptext_key();   // (stage 3d: 0x154AE's space)
        Game::get_game()->get_view_manager()->u6_ptext_echo(8); // (C3-1b: 0x15592(8))
        Game::get_game()->get_view_manager()->u6_ptext_poll();
+       return true;
+      }
+    if(game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style() && u6_line_reader && u6_input_line)
+      {
+       // [U6 orig] plan 123: 0x15592(8) - one cell back, over a row's start to the last cell of the row before (the empty line a full one adds)
+       if(msg_buf.back() != u6_input_line && msg_buf.back()->length() == 0)
+         {
+          delete msg_buf.back();
+          msg_buf.pop_back();
+         }
+       msg_buf.back()->remove_char();
+       u6_line_filled = 0;
        return true;
       }
     remove_char();

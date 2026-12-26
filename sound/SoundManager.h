@@ -80,7 +80,9 @@ public:
     bool playSfx(uint16 sfx_id, bool async = false);
     int playSfxChecked(uint16 sfx_id); // U6: the async wait as a checked wait (plan 109i-23): 1 done / no output, 0 refused
     bool playInstrumentNote(uint8 voice, uint16 freq); // [U6 orig] 0x36E85 instrument voices
-    bool is_audio_enabled() { return audio_enabled; }
+    bool is_audio_enabled() { return audio_enabled && !u6_sound_off; }
+    bool get_audio_setting() { return audio_enabled; } // (the player's switch, also while u6_sound_off)
+    bool u6_sound_off = false; // [U6 orig] plan 123: ds:2C72 = 0 while a command runs (the crystal ball's eye)
     void set_audio_enabled(bool val);
     bool is_music_enabled() { return music_enabled; }
     void set_music_enabled(bool val);

@@ -841,7 +841,7 @@ void MapWindow::update()
         	        u6_wizard_eye_input((sint8)mptr - 2);
         	    moveMapRelative((rx == 0) ? 0 : rx < 0 ? -1 : 1,
         	                         (ry == 0) ? 0 : ry < 0 ? -1 : 1);
-        	    wizard_eye_update();
+        	    u6_eye_moved();
         	}
         	else if(game_type == NUVIE_GAME_U6 && game->is_orig_style())
         		u6_walk_update(mx, my); // [U6 orig] the map press samples of 0x15DC6 (plan 47)
@@ -1195,6 +1195,7 @@ void MapWindow::Display(bool full_redraw)
 	 uint16 we_x = mousecenter_x*16 + area.x;
 	 if(game->is_original_plus_full_map())
 		 we_x -= ((map_center_xoff + 1)/2)*16;
+	if(!U6ObjListBridge::get()->eye_live()) // (plan 123: its thing on the map is drawn with the others)
 	screen->blit(we_x,mousecenter_y*16+area.y,(unsigned char *)wizard_eye_info.eye_tile->data,8,16,16,16,true,&clip_rect);
 	if(show_cursor && game->get_event()->u6_cursor_active()) // [U6 orig] plan 109 §513 PB-4b-5c-5b-19: 0x12AD9 after the objects, the eye's too
 		screen->blit(area.x+cursor_x*16,area.y+cursor_y*16,(unsigned char *)cursor_tile->data,8,16,16,16,true,&clip_rect);
@@ -3539,10 +3540,11 @@ void MapWindow::wizard_eye_start(MapCoord location, uint16 duration, CallBack *c
 	if(game->is_original_plus_full_map())
 		 map_x += ((map_center_xoff + 1)/2);
 	moveMap(map_x, location.y-(win_height/2) , cur_level); // FIXME - map should already be centered on the caster so why are we doing this?
+	const bool shown = u6_eye_pass(0); // [U6 orig] plan 123: 0x24AEA..0x24B08
 	grab_focus();
 	// [U6 orig] plan 109 §513 W4: the start square is tested after its frame (24B0D jmp 24B64) - a blocked one ends the eye there
 	if(game_type == NUVIE_GAME_U6 && u6_eye_terrain_blocked())
-		{ u6_eye_end_pending = true; u6_eye_shown = false; }
+		{ u6_eye_end_pending = true; u6_eye_shown = shown; } // (plan 123: shown by the pass already - the end before the next idle pass)
 	if(game->get_event()->u6_cursor_active())
 	{
 		// [U6 orig] plan 109 §513 PB-4b-5c-5b-16: 17AE 1 (24A95), 0 before each read (24B15) - none when the start square ends the eye
@@ -3631,6 +3633,25 @@ void MapWindow::u6_eye_feed_word(const std::string &w)
 	SDL_PushEvent(&k);
 }
 
+/* [U6 orig] plan 123: 0x24A61 - 0 the start (the eye's thing 0x34 made, then the pass with 2A48 = 1), 1 after a move (the thing moved, the
+ * pass), 2 the end (the centre is back already, the thing deleted before that) */
+bool MapWindow::u6_eye_pass(int what)
+{
+	if(game_type != NUVIE_GAME_U6)
+		return false;
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	uint16 ex, ey;
+	u6_effect_centre(ex, ey);
+	if(what == 0)
+		b->eye_make(ex, ey, cur_level);
+	else if(what == 1)
+		b->eye_move(ex, ey);
+	const bool ok = b->view_pass(ex, ey, cur_level, what == 2 ? 0 : 1, what == 0 ? 1 : what == 1 ? 0 : 2);
+	if(getenv("U6_OBJLIST_TRACE"))
+		fprintf(stderr, "U6OBJLIST eye pass %d at %d,%d,%d: %s\n", what, ex, ey, cur_level, ok ? "ok" : "refused");
+	return ok && b->active(); // (its frame composed and shown)
+}
+
 void MapWindow::u6_eye_go(sint8 d)
 {
 	sint16 rx, ry;
@@ -3645,7 +3666,7 @@ void MapWindow::u6_eye_moved() // (a move made: its trace, the count and the end
 	u6_eye_steps++; // plan 109 §513 R2b-2b3b-1f (test only)
 	if(getenv("U6_SCROLL_TRACE"))
 	{ uint16 ex, ey; u6_effect_centre(ex, ey); fprintf(stderr, "U6EYE step %d centre (%d,%d,%d)\n", u6_eye_steps, ex, ey, cur_level); }
-	wizard_eye_update();
+	wizard_eye_update(u6_eye_pass(1));
 }
 
 void MapWindow::wizard_eye_stop()
@@ -3654,7 +3675,7 @@ void MapWindow::wizard_eye_stop()
 		wizard_eye_end(); // (zeroes moves_left after the trace reads the eye's centre)
 }
 
-void MapWindow::wizard_eye_update()
+void MapWindow::wizard_eye_update(bool shown)
 {
 	if(wizard_eye_info.moves_left > 0)
 		wizard_eye_info.moves_left--;
@@ -3665,7 +3686,7 @@ void MapWindow::wizard_eye_update()
 	if(game_type == NUVIE_GAME_U6 && (wizard_eye_info.moves_left == 0 || u6_eye_terrain_blocked()))
 	{
 		wizard_eye_info.moves_left = 1; // (still the eye's mode for that frame)
-		u6_eye_end_pending = true; u6_eye_shown = false;
+		u6_eye_end_pending = true; u6_eye_shown = shown;
 		return;
 	}
 	if(wizard_eye_info.moves_left == 0)
@@ -3678,10 +3699,13 @@ void MapWindow::wizard_eye_end()
 		// (a pending end: moves_left was set to 1 for the shown frame)
 		if(getenv("U6_SCROLL_TRACE")) // plan 109 §513 W4 (test only)
 			{ uint16 ex, ey; u6_effect_centre(ex, ey); fprintf(stderr, "U6EYE end step %d centre (%d,%d,%d)\n", u6_eye_steps, ex, ey, cur_level); }
+		if(game_type == NUVIE_GAME_U6)
+			U6ObjListBridge::get()->eye_unmake(); // [U6 orig] plan 123: 0x24B90, the centre still the eye's
 		wizard_eye_info.moves_left = 0;
 		u6_eye_end_pending = false;
 		set_x_ray_view(X_RAY_OFF);
 		moveMap(wizard_eye_info.prev_x, wizard_eye_info.prev_y, cur_level);
+		u6_eye_pass(2);
 		if(game->get_event()->u6_cursor_active())
 			game->get_event()->u6_eye_end(); // (PB-4b-5c-5b-19)
 		wizard_eye_info.caller->callback(EFFECT_CB_COMPLETE, (CallBack *)this, NULL);

@@ -699,6 +699,7 @@ public:
     uint16 callback(uint16 msg, CallBack *caller, void *data);
     virtual void delete_self() { Effect::delete_self(); }
     WizardEyeEffect(MapCoord location, uint16 duration);
+    static void u6_panel_after(); // [U6 orig] 0x24BCD: 0x1E272 after "Done"
     ~WizardEyeEffect() { }
 };
 

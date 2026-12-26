@@ -624,6 +624,16 @@ public:
     // dispatch (0x15541) does not run
     bool rest_owner;
     bool xray_owner = false;                // plan 113c: the X-ray 0x241CC makes its own 0x12C6C calls as well
+    bool view_owner = false;                // plan 123: the telescope 0x35127 too, from its direction to its end
+    bool view_pass(uint16 x, uint16 y, uint8 z, uint16 special, int exch);
+    // plan 123: the Wizard Eye's record (0x24A61: 0x1A80C(1, 0, 0x34), 0x1B26F after each move, 0x1AC65)
+    int eye_rec = -1;
+    uint16 eye_x = 0, eye_y = 0; uint8 eye_z = 0;   // where it was put last
+    Obj *eye_obj = NULL;                    // (only compared with rec_obj[eye_rec])
+    bool eye_live() const;
+    void eye_make(uint16 x, uint16 y, uint8 z);
+    void eye_move(uint16 x, uint16 y);
+    void eye_unmake();
     void rest_end() { rest_owner = false; rest_fire_rec = -1; }
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
