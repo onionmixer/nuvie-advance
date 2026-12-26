@@ -2646,6 +2646,7 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
                 if(event->get_mode() != INPUT_MODE) // refused (U6 aboard a vehicle, 0x141F7)
                     return;
                 event->select_obj(obj);
+                event->u6_dir_rec_changed = Event::NO_DIR_REC; // (plan 114c: a drag has no "To" read)
                 event->pushTo(x-obj->x, y-obj->y, PUSH_FROM_OBJECT);
                 event->endAction();
                 return;

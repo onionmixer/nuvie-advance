@@ -14,8 +14,9 @@ namespace U6PastDS {
 enum { FIRST = 0xECB6, LAST = 0xF7B5, ENV = 0xEDFA, ENV_LEN = 156 };
 
 /* Ready / Unready's byte E6F9 + N (U6ObjListBridge::ambient_past_byte) in ECCE..EDF7: 0 / 1 where nuvie takes the write */
-inline uint8_t *written() { static uint8_t w[0xEDF8 - 0xECCE] = { 0 }; return w; }
-inline void write(uint16_t addr, uint8_t v) { if(addr >= 0xECCE && addr < 0xEDF8) written()[addr - 0xECCE] = v; }
+// (plan 114c: Cast's decrement of ds:EBBE[record] reaches as far as F7BD; -1: as the program left it)
+inline int16_t *written() { static int16_t w[LAST + 1 - 0xECCE]; static bool made = false; if(!made) { made = true; for(int i = 0; i < LAST + 1 - 0xECCE; i++) w[i] = -1; } return w; }
+inline void write(uint16_t addr, uint8_t v) { if(addr >= 0xECCE && addr <= LAST) written()[addr - 0xECCE] = v; }
 
 // the byte at ds:addr, -1 where nuvie does not know it. latent: ECC4's low byte was cleared (ViewManager::u6_ecc4_latent)
 inline int read(uint16_t addr, bool latent)
@@ -36,6 +37,7 @@ inline int read(uint16_t addr, bool latent)
 	if(addr == 0xECB8 || addr == 0xECB9) return -1;  // the last driver call's offset
 	if(addr >= 0xECBC && addr <= 0xECC3) return -1;  // the dirty rect (U6DirtyRect.h)
 	if(addr == 0xEDF8 || addr == 0xEDF9) return -1;  // strtok's pointer
+	if(addr >= 0xECCE && written()[addr - 0xECCE] >= 0) return written()[addr - 0xECCE];
 	switch(addr) {
 	case 0xECB6: return 0x09;
 	case 0xECB7: return 0x49;
@@ -53,7 +55,6 @@ inline int read(uint16_t addr, bool latent)
 		const uint16_t w = U6Ambient::past_distance()[(addr - 0xECC6) >> 1];
 		return (addr & 1) ? w >> 8 : w & 0xFF;
 	}
-	if(addr >= 0xECCE && addr < 0xEDF8) return written()[addr - 0xECCE];
 	if(addr >= ENV && addr < ENV + ENV_LEN) return env[addr - ENV];
 	return 0;
 }

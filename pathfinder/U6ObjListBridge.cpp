@@ -50,6 +50,7 @@
 #include "U6Drawbridge.h"
 #include "U6DirtyRect.h"
 #include "U6PastDS.h"
+#include "SpellView.h"
 #include "U6SilverHorn.h"
 #include "U6ObjectDamage.h"
 #include "U6CannonAim.h"
@@ -2228,6 +2229,7 @@ void U6ObjListBridge::song_request(int n)
                                      "stones.m", "dungeon.m", "brit.m", "gargoyle.m", "end.m" };
     SoundManager *sm = Game::get_game()->get_sound_manager();
     if(!sm || n == song28c0) return;
+    if(snd_driver_bad && (song28c0 != 0 || (n > 0 && n <= 12 && sm->is_audio_enabled()))) driver_dies(true); // (3773A.c 9, 21)
     if(song28c0 != 0) song28c0 = 0;
     if(n <= 0 || n > 12 || !sm->is_audio_enabled()) return;
     std::vector<uint8> raw;
@@ -2239,6 +2241,45 @@ void U6ObjListBridge::song_request(int n)
     free(d);
     song28c0 = n;
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST song %d (%s) loaded\n", n, names[n - 1]);
+}
+
+/* [U6 orig] plan 114c: 0x217AF's end (0x21827) - Cast takes 1 from the byte ds:EBBE[B6B3]. With a target given by a press on the map
+ * in the list, B6B3 is that square's record (-1: nothing there), not a row. Measured with every record 0..3071: the bytes not named
+ * here are written again before they are read, or never read. The rows' own (0..7) are drawn anew by 0x216F9 before the next read. */
+bool U6ObjListBridge::ebbe_dec(int rec)
+{
+    if(!shadow || (rec >= 0 && rec < 8) || rec >= U6ObjList::N) return false;
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    const int n = rec + 0x4C5;                           // (E6F9 + n = EBBE + rec)
+    const uint16 a = (uint16)(0xEBBE + rec);
+    int v = -1;
+    const char *w = "nothing reads it";
+    bool dies = false;
+    if(rec < 0) { SpellView *sv = vm->get_spell_view(); if(sv) { v = sv->u6_cell_spell(7); sv->u6_ebbd_dec(); } w = "EBB6[7]"; }
+    else if(a == 0xECB6 || a == 0xECB7) { snd_driver_bad = true; w = "the sound driver's segment"; }
+    else if(a == 0xECBA || a == 0xECBB || a == 0xECC6) { dies = true; w = "the picture driver's segment"; }
+    else if(a == 0xECC4 || a == 0xECC5 || a == 0xECC7) w = "stop: the text colours' pointer (recorded)";
+    else if(n >= 0x4F0 && n <= 0x4FF)                    // (EBE9, EBF5, EBF7)
+    {
+        v = vm->u6_e6f9_n_read(n);
+        if(v >= 0) vm->u6_e6f9_n_write(n, (uint8)(v - 1));
+        w = "a byte of E6F9 + N";
+    }
+    else if(a >= 0xECC8 && a <= U6PastDS::LAST)
+    {
+        v = U6PastDS::read(a, vm->u6_text_pair_frozen());
+        if(v >= 0 && n >= 0x5CF && n <= 0x5D4) ambient_past_byte(n, (uint8)(v - 1));
+        else if(v >= 0) U6PastDS::write(a, (uint8)(v - 1));
+    }
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST cast: 1 off ds:%04X (record %d, was %d): %s\n", a, rec, v, w);
+    return dies;
+}
+
+void U6ObjListBridge::driver_dies(bool sound)
+{
+    static const CodeFate pic = { 0, 0, CodeFate::PORT, "0x21827", "a cast took 1 from the picture driver's segment: the next draw leaves the program" };
+    static const CodeFate snd = { 0, 0, CodeFate::PORT, "0x3773A", "a cast took 1 from the sound driver's segment: the song's change leaves the program" };
+    code_end(sound ? &snd : &pic);
 }
 
 /* [U6 orig] 0x377C8 (09A8): with sound on - level ds:2C5A 5 -> 11, 1..4 -> 9, 0 -> one draw rand(0, 3) of 8 / 1 / 5 /
@@ -3396,6 +3437,41 @@ bool U6ObjListBridge::alias_record0_project(Actor *a0)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST alias T = 0: actor 0 takes record 0 (word %x at %d,%d,%d)\n", m->objw[0], m->X(0), m->Y(0), m->Z(0));
     return true;
+}
+
+/* [U6 orig] plan 114c: 0x1B26F(record 0) - Telekinesis / Move with B6B3 0 after their direction read (F1): the empty vehicle record
+ * is put on the map like any other and stays there. false: the model refused it (nothing moves) or stopped */
+bool U6ObjListBridge::rec0_to_map(int x, int y, int z)
+{
+    if(!shadow) return false;
+    sync_payload();
+    if(!shadow || m->relocate(0, z, y, x) < 0) return false;
+    bind_events();
+    if(model_broken()) { stop("model: broken order / undefined behaviour in a relocation of record 0"); return false; }
+    return alias_record0_project(Game::get_game()->get_actor_manager()->get_actor(0));
+}
+
+void U6ObjListBridge::rec_refused(Obj *o, int x, int y, int z)
+{
+    const int r = obj_record(o);
+    if(!shadow || r < 0) return;
+    if(m->relocate(r, z, y, x) >= 0) stop("a relocation the engine took for refused was done in the model");
+}
+
+void U6ObjListBridge::rec_frame(int r, int f)
+{
+    if(!shadow || r >= U6ObjList::N) return;
+    const int a = 0x3548 + 2 * r, w = ((ds_get(a) | (ds_get(a + 1) << 8)) & 0x3FF) | (f << 10);
+    if(r < 0) { ds_put(a, w & 0xFF); ds_put(a + 1, w >> 8); }   // (the worktype table's far pointer)
+    else
+    {
+        m->objw[r] = w;
+        Actor *ac = r < 0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)r) : NULL;
+        if(r == 0) ac->set_frame_n(f);
+        else if(ac) static_cast<U6Actor *>(ac)->u6_take_frame(f);
+        else if(rec_obj[r]) rec_obj[r]->frame_n = f;
+    }
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the cannon's frame on record %d: %04x\n", r, w);
 }
 
 /* [U6 orig] plan 109 S15b-2d-3: the renderer (0x19DCD / 0x1CB82) draws record 0 as any actor - on the current level, on
@@ -6086,7 +6162,8 @@ void U6ObjListBridge::cmd_move_map_end(U6ObjListMove kind, Obj *src, Obj *dest, 
         { stop("model: broken order / undefined behaviour in a move"); return; }
     int st = m->flags[r] & 0x18;
     bool where_ok = src->is_on_map() ? (st == 0 && m->X(r) == src->x && m->Y(r) == src->y && m->Z(r) == src->z)
-                                     : (st == 8 && src->get_container_obj() && m->parent(r) == obj_record(src->get_container_obj()));
+                                     : (st == 8 && src->get_container_obj() && m->parent(r) == obj_record(src->get_container_obj()))
+                                       || (kind == U6OL_MOVE_MAP_NONE && (st & 0x10) && !src->is_in_container());   // (plan 114c: a held thing, not moved)
     if((m->objw[r] & 0x3FF) != src->obj_n || !where_ok)
         { snprintf(b, sizeof(b), "move: result differs (model record %d word %x flags %x at %d,%d,%d; nuvie type %x)", r, m->objw[r], m->flags[r], m->X(r), m->Y(r), m->Z(r), src->obj_n); stop(b); return; }
     if(getenv("U6_OBJLIST_TRACE"))

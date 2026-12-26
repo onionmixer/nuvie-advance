@@ -600,6 +600,14 @@ friend class Magic; // FIXME
  sint8 u6_tk_focus = -1; // [U6 orig] 0x23EB2: interactive Telekinesis target, 0 hidden, 1 map, 2 panel, -1 untracked
  bool u6_tk_opening = false;
  int u6_tk_dir_rec = -1; // [U6 orig] B6B3 before 0x24031
+ // [U6 orig] plan 114c: Telekinesis and Move read B6B3 again after their direction read; F keys, digits, the panel's buttons and cells
+ // change it meanwhile. rec0: at the read's start (NO_DIR_REC: no such read), changed: the new one if it differs at the end
+ enum { NO_DIR_REC = -2 };
+ int u6_dir_rec0 = NO_DIR_REC, u6_dir_rec_changed = NO_DIR_REC;
+ void u6_dir_panel_tail(int code, int c, bool icon, bool up, bool mapf, bool no_cursor, bool spell2);
+ bool u6_take_dir_rec(int &rec, Actor *&a, Obj *&o, bool &known); // true: another record; known false: nuvie has nothing for it
+ void u6_move_end_033a();
+ void u6_dir_rec_move(Actor *a, Obj *o, const MapCoord &to);      // 0x1B26F(B6B3)
  bool u6_tk_panel_input(const SDL_Event *event);
  void u6_tk_panel_fallback();
  bool u6_tk_panel_ready();

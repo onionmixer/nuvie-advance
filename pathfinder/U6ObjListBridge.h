@@ -1038,6 +1038,7 @@ private:
     U6BackBuffer::Tiles bb_tiles; bool bb_loaded = false;
     std::vector<uint8> bb_sched; bool bb_sched_loaded = false;   // §278: the `schedule` file
     std::vector<uint8> b4d50 = std::vector<uint8>(0x2800, 0), b4d50_known = std::vector<uint8>(0x2800, 1);
+    bool snd_driver_bad = false;             // plan 114c: ds:ECB6 / ECB7 changed by a cast
     int song28c0 = 0;
     bool b4d50_beyond = false;               // §273: a script wrote past the buffer (the window after it is not trusted)
     static const bool b4d50_wired = true;    // §272 / §274: every 091A / 09A8 caller wired (the exit / endgame stops: the game quits)
@@ -1056,6 +1057,12 @@ public:
     // loaded). Process lifetime (not reset with the model). Until every original caller of 091A / 09A8 is wired (§272
     // list) the mirror is not put in the save writer's window (b4d50_wired).
     void song_request(int n);            // 091A(n)
+    // plan 114c: Cast's 0x21827 takes 1 from ds:EBBE[B6B3]; true: the picture driver's pointer - the next draw ends the program
+    bool ebbe_dec(int rec);
+    void driver_dies(bool sound);
+    bool rec0_to_map(int x, int y, int z);               // 0x1B26F(record 0)
+    void rec_refused(Obj *o, int x, int y, int z);       // 0x1B26F of a thing it does not move: 033A alone
+    void rec_frame(int r, int f);                        // objw[r] = its type | f << 10, whatever r is (-1: ds:3546)
     static void u6_hang(const char *where, const char *site = "0x1BB34");     // §276: never returns (the window's close ends the process)
     int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;

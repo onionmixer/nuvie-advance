@@ -842,6 +842,8 @@ void Event::get_direction(const char *prompt) {
   if (prompt)
     scroll->display_string(prompt);
   input.get_direction = true;
+  u6_dir_rec_changed = NO_DIR_REC;
+  u6_dir_rec0 = game_type_u6() && !game->is_new_style() ? u6_pick_rec : (int) NO_DIR_REC;
 
   moveCursorToMapWindow();
   map_window->centerCursor();
@@ -3052,6 +3054,8 @@ bool Event::u6_objs_support_at(uint16 x, uint16 y, uint8 z) {
  * The original reads the danger global 3F004, which is 0 here: only the walks 0x29046 / 0x291E0 set it and both
  * clear it before they return - a damaging square is not refused (plan 109i-42 §114-k). */
 bool Event::u6_move_dest_passable(uint16 x, uint16 y, uint8 z) {
+  if (!push_actor && !push_obj) // [U6 orig] plan 114c: record -1, its word ds:3546
+    return U6ObjListBridge::get()->no_slot_can_move(x, y) == 1 || u6_objs_support_at(x, y, z);
   if (U6Actor::u6_can_place(push_actor, push_actor ? NULL : push_obj, x, y, z, false))
     return true;
   return u6_objs_support_at(x, y, z);
@@ -3085,6 +3089,45 @@ bool Event::u6_move_dest_blocked(MapCoord from, uint8 dir) {
   return false;
 }
 
+bool Event::u6_take_dir_rec(int &rec, Actor *&a, Obj *&o, bool &known) {
+  rec = u6_dir_rec_changed;
+  u6_dir_rec_changed = NO_DIR_REC;
+  if (rec == NO_DIR_REC || !U6ObjListBridge::get()->active())
+    return false;
+  a = rec >= 0 && rec < 0x100 ? game->get_actor_manager()->get_actor((uint8) rec) : NULL;
+  o = rec >= 0x100 ? U6ObjListBridge::get()->command_obj(rec) : NULL;
+  known = rec < 0 || a || o;
+  if (getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST %sthe direction read changed B6B3 to %d%s\n", known ? "" : "stop: ", rec, known ? "" : ", a record without an object (recorded)");
+  return true;
+}
+
+/* [U6 orig] plan 114c: 0x1B26F(the level, y, x, B6B3) with the record chosen during the direction read. Record -1: nothing. The centre
+ * 2C56 / 2C58 stays when the leader is moved; the next step puts it right. A held thing gets the map's flags, no unready effect. */
+void Event::u6_dir_rec_move(Actor *a, Obj *o, const MapCoord &to) {
+  U6ObjListBridge *bridge = U6ObjListBridge::get();
+  if (a && a->get_actor_num() == 0)
+    bridge->rec0_to_map(to.x, to.y, to.z);
+  else if (a) {
+    const bool leader = a == player->get_actor();
+    uint16 cx, cy;
+    map_window->u6_effect_centre(cx, cy);
+    if (leader)
+      map_window->u6_centre_override(true, cx, cy);
+    a->move(to.x, to.y, to.z, ACTOR_FORCE_MOVE | ACTOR_IGNORE_DANGER);
+    if (leader)
+      map_window->centerMap(cx, cy, to.z);
+  } else if (o && o->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
+    bridge->rec_refused(o, to.x, to.y, to.z); // (0x1B28D; 033A first)
+  else if (o) {
+    Obj *first = NULL;
+    bridge->cmd_move_map_begin(o, to.x, to.y, to.z, &first);
+    obj_manager->unlink_from_engine(o, false);
+    obj_manager->moveto_map(o, to);
+    bridge->cmd_move_map_end(U6OL_MOVE_MAP_RELOCATE, o, NULL, false, false, to.x, to.y, to.z);
+  }
+}
+
 /* [U6 orig] Telekinesis 0x23E67 after the direction (plan 109i-42 §173): 0x3143B(dir, y, x, the object) from the
  * object's own square (the Move command's rule, the object as the mover) -> "\nBlocked\n" (no sound, no cannon turn);
  * else the relocation 0x1B26F (the shadow model's cmd_move_map, as cmd_move) and a cannon 0xDD's frame (dir >> 1) & 3
@@ -3098,6 +3141,17 @@ bool Event::u6_telekinesis_move(Obj *obj, sint16 dx, sint16 dy) {
   Obj *old_obj = push_obj;
   push_actor = NULL;
   push_obj = obj;
+  int rec = 0;
+  Actor *rec_actor = NULL;
+  Obj *rec_obj = NULL;
+  bool known = true;
+  const bool changed = u6_take_dir_rec(rec, rec_actor, rec_obj, known); // [U6 orig] 0x2407A / 0x2409F / 0x240B8
+  if (!known)
+    return false;
+  if (changed) {
+    push_actor = rec_actor;
+    push_obj = rec_obj;
+  }
   bool blocked = u6_move_dest_blocked(from, dir);
   push_actor = old_actor;
   push_obj = old_obj;
@@ -3108,6 +3162,13 @@ bool Event::u6_telekinesis_move(Obj *obj, sint16 dx, sint16 dy) {
   uint16 mask = (from.z == 0) ? 0x3FF : 0xFF;
   MapCoord to((from.x + u6_dir_dx[dir + 1]) & mask, (from.y + u6_dir_dy[dir + 1]) & mask, from.z);
   U6ObjListBridge *bridge = U6ObjListBridge::get();
+  if (changed) {
+    const bool cannon = obj->obj_n == OBJ_U6_CANNON;
+    u6_dir_rec_move(rec_actor, rec_obj, to);
+    if (cannon) // (the type of the thing picked first)
+      bridge->rec_frame(rec, (dir >> 1) & 3);
+    return true;
+  }
   Obj *first = NULL;
   bridge->cmd_move_map_begin(obj, to.x, to.y, to.z, &first);
   obj_manager->move(obj, to.x, to.y, to.z);
@@ -3160,6 +3221,11 @@ bool Event::u6_container_accepts(Obj *dest, Obj *src) {
  *    from dir >> 1); else a cannon whose frame differs only turns; else the record is relocated (0x1B26F).
  * Not verified: whether an actor standing on the destination is the square's first record (nuvie never
  * inserts into a container under an actor) - the shadow model compares the two decisions (plan 28 19.8). */
+void Event::u6_move_end_033a() { // [U6 orig] plan 114c: 0x31F22, 033A = 0 - what 0x1B26F asked for is not drawn
+  U6ObjListBridge::get()->take_033a();
+  view_manager->u6_clear_033a();
+}
+
 static uint16 u6_weight_own(ObjManager *om, Obj *o);
 static uint16 u6_weight_desc(ObjManager *om, Obj *o);
 void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
@@ -3171,15 +3237,38 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
   to.x &= wrap_mask;
   to.y &= wrap_mask;
   Actor *leader = player->get_actor();
-  uint16 type = push_actor ? push_actor->get_obj_n() : push_obj->obj_n;
+  U6ObjListBridge *bridge = U6ObjListBridge::get();
+  int rec = 0;
+  Actor *rec_actor = NULL;
+  Obj *rec_obj = NULL;
+  bool known = true;
+  const bool changed = u6_take_dir_rec(rec, rec_actor, rec_obj, known); // [U6 orig] 0x3168F.. read B6B3 again
+  if (!known)
+    return;
+  if (changed) {
+    push_actor = rec_actor;
+    push_obj = rec_obj;
+  }
+  const uint16 word_m1 = (uint16) (changed && rec < 0 ? bridge->ds_get(0x3546) | (bridge->ds_get(0x3547) << 8) : 0);
+  uint16 type = push_actor ? push_actor->get_obj_n() : push_obj ? push_obj->obj_n : word_m1 & 0x3FF;
+  if (changed && type == 0) // (a free actor's record: nuvie keeps no word for it)
+    type = (uint16) ((bridge->ds_get(0x3548 + 2 * rec) | (bridge->ds_get(0x3549 + 2 * rec) << 8)) & 0x3FF);
+  InventoryWidget *grid = changed && rec_obj && !rec_obj->is_on_map() && view_manager->get_current_view() == (View *) view_manager->get_inventory_view()
+                          ? view_manager->get_inventory_view()->get_inventory_widget() : NULL;
   if (obj_manager->get_obj_weight_unscaled(type) == 0 || type == 0x19B) {
     scroll->display_string("\nNot possible\n");
+    if (changed)
+      u6_move_end_033a();
     return;
   }
-  if (push_actor) {
-    int threshold = ((u6_effective_str(push_actor) / 2 + 30) - u6_effective_str(leader)) / 2;
+  if (push_actor || !push_obj) {
+    int str = push_actor ? u6_effective_str(push_actor) : bridge->ds_get(0x8C49); // (record -1: the byte before ds:8C4A)
+    if (!push_actor && (bridge->ds_get(0xA0AA) & 0x40))
+      str = str - 3 < 1 ? 1 : str - 3;
+    int threshold = ((str / 2 + 30) - u6_effective_str(leader)) / 2;
     int r = U6ObjListBridge::code_rand() % 30 + 1;
-    if (r < threshold || push_actor == leader || ((push_actor->get_frame_n() & 3) == 3 && type != 0x153)) {
+    const int frame = push_actor ? push_actor->get_frame_n() : word_m1 >> 10;
+    if (r < threshold || push_actor == leader || ((frame & 3) == 3 && type != 0x153)) {
       scroll->display_string("\nFailed\n");
       return;
     }
@@ -3197,7 +3286,6 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
   bool light = push_obj && (sint16)(uint16)(u6_weight_own(obj_manager, push_obj) + u6_weight_desc(obj_manager, push_obj)) < 0xFF;
   bool insert = push_obj && u6_container_accepts(dest, push_obj) && light;
   // shadow model: the original's own first record at the destination, judged the same way
-  U6ObjListBridge *bridge = U6ObjListBridge::get();
   bool orig_insert = false;
   if (push_obj) {
     Obj *first = NULL;
@@ -3205,8 +3293,14 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
     orig_insert = u6_container_accepts(first, push_obj) && light;
   }
   if (insert) {
+    if (grid)
+      grid->u6_keep_drawn();
+    if (changed)
+      obj_manager->unlink_from_engine(push_obj, false); // (0x1B59D: no unready effect)
     obj_manager->moveto_container(push_obj, dest, false); // [U6 orig] 0x317A9 0x1B59D: no stacking
     bridge->cmd_move_map_end(U6OL_MOVE_MAP_INSERT, push_obj, dest, insert, orig_insert, to.x, to.y, to.z);
+    if (changed)
+      u6_move_end_033a();
     return;
   }
   bool turn = push_obj && push_obj->obj_n == OBJ_U6_CANNON && push_obj->frame_n != (dir >> 1);
@@ -3217,6 +3311,14 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
       push_obj->frame_n = (dir >> 1) & 3;
   } else if (turn) {
     push_obj->frame_n = (dir >> 1) & 3;
+  } else if (changed) {
+    if (push_obj) // (u6_dir_rec_move makes the command's record itself)
+      bridge->cmd_move_map_end(U6OL_MOVE_MAP_NONE, push_obj, NULL, false, false, to.x, to.y, to.z);
+    if (grid)
+      grid->u6_keep_drawn();
+    u6_dir_rec_move(push_actor, push_obj, to);
+    u6_move_end_033a();
+    return;
   } else if (push_actor) {
     push_actor->move(to.x, to.y, to.z, ACTOR_FORCE_MOVE | ACTOR_IGNORE_DANGER);
   } else {
@@ -10702,10 +10804,10 @@ void Event::endAction(bool prompt) {
   u6_tk_drop_alt();
   const bool tk_panel = u6_tk_focus == 2;
   u6_tk_opening = false;
-  // [U6 orig] 0x2407A/0x2409F/0x240B8 use the final B6B3. Lua still moves the picked object.
-  if (u6_tk_dir_rec >= 0 && u6_tk_dir_rec != u6_pick_rec && getenv("U6_OBJLIST_TRACE"))
-    fprintf(stderr, "U6OBJLIST stop: Telekinesis direction changed B6B3 from %d to %d (PB-4b-5c-3b-2c-4b-4, recorded)\n", u6_tk_dir_rec, u6_pick_rec);
   u6_tk_dir_rec = -1;
+  if (u6_dir_rec0 != NO_DIR_REC && u6_dir_rec0 != u6_pick_rec)
+    u6_dir_rec_changed = u6_pick_rec;
+  u6_dir_rec0 = NO_DIR_REC;
   const bool sdir_inv = u6_spell_dir_inv; // (PB-4b-5c-3b-2a: the inventory widget's GUI focus released below, however the read ends)
   const bool sdir_retained = u6_spell_dir_retained;
   const bool mdir2 = u6_mdir == 2; // (PB-4b-5c-5b-12: 0492 2 on any panel, kept to the common end)
@@ -11565,7 +11667,7 @@ bool Event::u6_mdir_code_key(const SDL_Event *event) {
       fprintf(stderr, "U6OBJLIST stop: Move's direction read - a shifted key without text (PB-4b-5c-5b-14, recorded)\n");
     return true;
   }
-  const int code = u6_spell_panel_action(ch, fkey), rec0 = u6_pick_rec;
+  const int code = u6_spell_panel_action(ch, fkey);
   if (!code)
     return false;
   if (code < 0) {
@@ -11587,8 +11689,6 @@ bool Event::u6_mdir_code_key(const SDL_Event *event) {
     else if (mapf)
       map_window->set_show_cursor(true);
   }
-  if (u6_pick_rec != rec0 && getenv("U6_OBJLIST_TRACE"))
-    fprintf(stderr, "U6OBJLIST stop: Move's direction read changed B6B3 from %d to %d (recorded)\n", rec0, (int) u6_pick_rec);
   return true;
 }
 
@@ -11671,8 +11771,8 @@ int Event::u6_spell_panel_action(int ch, int fkey, int button) {
   return member ? (inv ? 0x92 : 0x90) : 0;
 }
 
-/* [U6 orig] PB-4b-5c-3a / 3b-1: a key of a spell's direction read that reaches 27A9 as a panel key of 04C0 (16399.c 383-436) - not
- * modelled in this read (PB-4b-5c-3c): a traced stop, the key swallowed; a shifted printable key without its text counts as one */
+/* [U6 orig] PB-4b-5c-3a / 3b-1: a key of a spell's direction read that reaches 27A9 as a panel key of 04C0 (16399.c 383-436); plan 114c:
+ * done in place by 0x17099 as in Move's read (u6_mdir_code_key), the read goes on. A shifted printable key without its text: a traced stop */
 bool Event::u6_sdir_panel_key(const SDL_Event *event) {
   const SDL_Keycode ds = event->key.keysym.sym;
   const ActionKeyType dk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
@@ -11680,12 +11780,31 @@ bool Event::u6_sdir_panel_key(const SDL_Event *event) {
   const int dch = (ds >= SDLK_F1 && ds <= SDLK_F10) ? -1 : u6_key_ascii(event);
   const bool dshift = dk != CANCEL_ACTION_KEY && ds != SDLK_ESCAPE && ds != SDLK_SPACE && dch < 0 && (event->key.keysym.mod & KMOD_SHIFT)
                       && ds > 0x20 && ds <= 0x7E && !(ds >= SDLK_a && ds <= SDLK_z);
-  if (u6_spell_panel_action(dch, dfk) || dshift) {
+  if (dshift) {
     if (getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST stop: a spell's direction read - a panel key (PB-4b-5c-3c, recorded)\n");
+      fprintf(stderr, "U6OBJLIST stop: a spell's direction read - a shifted key without text (PB-4b-5c-3c, recorded)\n");
     return true;
   }
-  return false;
+  const int code = u6_spell_panel_action(dch, dfk);
+  if (!code)
+    return false;
+  if (game->user_paused())
+    return true;
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (code < 0) {
+    u6_cursor_px = 0xF8;
+    u6_cursor_py = 0x60;
+    iv->simulate_CB_callback(); // (04B3 0: nothing)
+    return true;
+  }
+  if (code == 0x90 || code == 0x92)
+    u6_pick_rec = dfk; // (-1: '*')
+  const bool mapf = map_window->get_show_cursor(), no_cursor = u6_prompt_no_cursor, spell2 = u6_spell_dir_inv || u6_spell_dir_retained;
+  int c, r;
+  iv->u6_cursor_0499(c, r);
+  u6_raw_panel((uint16) code);
+  u6_dir_panel_tail(code, c, false, false, mapf, no_cursor, spell2);
+  return true;
 }
 
 /* [U6 orig] PB-4b-5c-3b-1: the direction read's returned key (not 0x80): Wind Change "nowhere.\n" (0x25437), Telekinesis 0x15F5 -
@@ -13160,7 +13279,6 @@ bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
     }
     return true;
   }
-  const int rec0 = u6_pick_rec;
   const bool up = icon && iv->get_inventory_widget()->get_container();
   int code = 0;
   if (icon)
@@ -13193,17 +13311,24 @@ bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
     return true;
   } else if (code)
     u6_raw_panel((uint16) code);
-  if (move && u6_pick_rec != rec0 && getenv("U6_OBJLIST_TRACE"))
-    fprintf(stderr, "U6OBJLIST stop: Move's direction read changed B6B3 from %d to %d (recorded)\n", rec0, (int) u6_pick_rec);
-  if (!code || mdir2)
-    return true;
+  if (code && !mdir2)
+    u6_dir_panel_tail(code, c, icon, up, mapf, no_cursor, spell2);
+  return true;
+}
+
+/* [U6 orig] a direction read's panel code (0x90..0x9A, 0x9F), pressed or typed, after u6_raw_panel: the read goes on with its cursor and
+ * focus. c: the shared column 0499 before the code; mapf: 0492 1; spell2: a spell's read with 0492 2 */
+void Event::u6_dir_panel_tail(int code, int c, bool icon, bool up, bool mapf, bool no_cursor, bool spell2) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  PartyView *pv = view_manager->get_party_view();
   u6_prompt_no_cursor = no_cursor; // (u6_raw_party_view's: 0492 0 is the read's own state here)
   if (code == 0x95 || code == 0x96) {
     if (u6_focus2())
       u6_panel_pixel(); // (0x17200: 0x16125(1))
     u6_handled_panel_refresh(NULL);
   }
-  if (spell2) {
+  if (spell2 && code != 0x91) {
     if (code == 0x90 && view_manager->get_current_view() == (View *) av) {
       u6_spell_dir_hidden = false;
       u6_spell_dir_retained = true;
@@ -13219,11 +13344,10 @@ bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
   } else if (code != 0x91) {
     if (mapf)
       map_window->set_show_cursor(true);
-  } else if (spell)
+  } else if (u6_sdir_inv_active())
     u6_sdir_map_focus(false);
   else if (u6_mdir > 0)
     u6_mdir = 0;
-  return true;
 }
 
 /* [U6 orig] a direction read that gets another code than 0x80: "nowhere." - Move's To (0x31659), Wind Change (0x25437), Telekinesis (0x2403B, no period), the pick / shovel

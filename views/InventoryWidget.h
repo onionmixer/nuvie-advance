@@ -24,6 +24,7 @@
  *
  */
 
+#include <vector>
 #include "GUI_widget.h"
 #include "ObjManager.h"
 #include "InventoryMessage.h"
@@ -69,6 +70,11 @@ protected:
  static bool u6_obj_glyph(Obj *obj, uint16 window, bool *stack); // (R2b-2b3b-1b-2b: 0x15371 over obj plots a glyph bit) // (R2b-2b3b-1b-3a: the shown list, skip listed objects first)
  int u6_first_glyph_cell_shown(bool *stack, int row = -1) const; // (R2b-2b3b-1b-3a: the grid's own list - container or actor - from row (-1: row_offset) * 4)
  void u6_draw_1df45_hang(int k, bool stack); // plan 109 §513 R2b-2b3a: 0x1DF45's icon and cells 0..k-1, cell k's 0x19B (a stack class)
+ // [U6 orig] plan 114c: Move ends with 033A 0, so a thing it took out of the shown list (B6B3 changed in its direction read) stays drawn
+ // until the next 0x1DF45
+ void u6_keep_drawn();
+ void u6_drop_drawn() { u6_drawn.clear(); }
+ std::vector<Obj> u6_drawn; // (12 cells, obj_n 0: empty)
  int u6_cell_limit = -1; // (R2b-2b3a: display_inventory_list stops at this cell; -1 none)
  void u6_grid_trace_clear() { for(int i = 0; i < 12; i++) u6_grid_trace[i] = NULL; }
  void selftest_mouse_down_arrow(); // plan 109 §513 C1a (test only): a left click on the down arrow

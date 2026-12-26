@@ -621,10 +621,13 @@ bool Magic::cast(uint16 *resolved_spell)
   
   if(u6)
   {
+    // [U6 orig] plan 114c: 0x21827, but for spell 7: the target given in the list (B6B3 its record) - a row's own byte needs nothing
+    const bool drv = u6map && index != 7 && active && bridge->ebbe_dec(event->u6_pick_rec);
     caster->set_magic(caster->get_magic()-spell_level);
     bool paid=Game::get_game()->get_script()->call_actor_subtract_movement_points(caster,spell_level * 3 + 10);
     if(!paid) { bridge->effects_note_refused();u6_refused=true;return false; }
     if(!cost_ok()) return false;
+    if(drv) bridge->driver_dies(false);
   }
   u6_cast_f0_staged = u6f0; u6_cast_read_staged = u6f0 && !u6map; u6_given_staged = u6map;
   if(!cast_spell_directly(index)) return false;

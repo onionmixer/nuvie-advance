@@ -132,6 +132,7 @@ void InventoryWidget::set_actor(Actor *a)
 {
  actor = a;
  container_obj = NULL;
+ u6_drop_drawn();
  u6_grid_trace_clear(); // plan 109 §513 C3: another list is a full 0x1DF45 draw
  u6_cache_shown(); // plan 109 §513 C1a: a new root - the original's next 0x1E2B5 / 0x171ED counts it before it is drawn
  Redraw();
@@ -143,6 +144,7 @@ void InventoryWidget::u6_set_root(Actor *a, Obj *c)
 {
  actor = a;
  container_obj = c;
+ u6_drop_drawn();
  u6_grid_trace_clear();
  u6_cache_shown();
  Redraw();
@@ -350,8 +352,39 @@ void InventoryWidget::u6_draw_1df45_hang(int k, bool stack)
    }
 }
 
+void InventoryWidget::u6_keep_drawn()
+{
+ u6_drawn.clear();
+ const U6LList *list = container_obj ? container_obj->container : actor ? actor->get_inventory_list() : NULL;
+ int skip = row_offset * 4;
+ std::vector<Obj> cells;
+ for(U6Link *link = list ? const_cast<U6LList *>(list)->start() : NULL; link != NULL && cells.size() < 12; link = link->next)
+   {
+    Obj *obj = (Obj *)link->data;
+    if(grid_skip(obj) || skip-- > 0)
+      continue;
+    Obj copy;
+    copy.obj_n = obj->obj_n; copy.frame_n = obj->frame_n; copy.qty = obj->qty; copy.quality = obj->quality;
+    cells.push_back(copy);
+   }
+ cells.resize(12);
+ u6_drawn.swap(cells);
+}
+
 void InventoryWidget::display_inventory_list()
 {
+ if(game_type == NUVIE_GAME_U6 && u6_drawn.size() == 12 && u6_cell_limit < 0)
+   {
+    for(int k = 0; k < 12; k++)
+      {
+       const uint16 cx = area.x + objlist_offset_x + (k % 4) * 16, cy = area.y + objlist_offset_y + (k / 4) * 16;
+       if(u6_drawn[k].obj_n == 0)
+         screen->blit(cx, cy, (unsigned char *)empty_tile->data, 8, 16, 16, 16, true);
+       else
+         u6_draw_cell(cx, cy, &u6_drawn[k], tile_manager->get_tile(obj_manager->get_obj_tile_num(&u6_drawn[k]) + u6_drawn[k].frame_n), k);
+      }
+    return;
+   }
  const Tile *tile;
  U6LList *inventory;
  U6Link *link;
@@ -539,6 +572,7 @@ void InventoryWidget::set_container(Obj *obj)
 {
  container_obj = obj;
  row_offset = 0;
+ u6_drop_drawn();
  u6_grid_trace_clear(); // plan 109 §513 C3: another list is a full 0x1DF45 draw
  u6_cache_shown(); // plan 109 §513 C1a: as set_actor
  Redraw();

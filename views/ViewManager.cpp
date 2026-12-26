@@ -258,6 +258,7 @@ bool ViewManager::set_current_view(View *view)
    {
     u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 clears the cells before 0x1DF45's doll
     u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag());
+    inventory_view->get_inventory_widget()->u6_drop_drawn(); // (plan 114c)
    }
  view->Redraw();
  gui->Display();
@@ -1266,6 +1267,8 @@ int ViewManager::u6_cache_cell(int k) const
  * a loaded container's children were reversed there; the model also holds records nuvie lacks). 0x1DF45 skips everything on the party list (04C0 0x91 && EBB5 == 0): the cells stay */
 void ViewManager::u6_e70f_capture()
 {
+ if(inventory_view && inventory_view->get_inventory_widget())
+   inventory_view->get_inventory_widget()->u6_drop_drawn(); // plan 114c: 0x1DF45 draws the list as it is now
  U6ObjListBridge::ds_ran |= U6ObjListBridge::RAN_GRID; // plan 114a
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style())
    return;
