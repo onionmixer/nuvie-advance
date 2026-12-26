@@ -33,6 +33,7 @@
 #include "FontManager.h"
 #include "U6Font.h"
 #include "TileManager.h"
+#include "GamePalette.h"
 #include "MapWindow.h"
 #include "ViewManager.h"
 #include "InventoryView.h"
@@ -21599,6 +21600,43 @@ bool U6ObjListBridge::spell_effects(int mode, const char *what)
     }
     if(!ok) effects_note_refused();
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST spell effects %s mode %d end %s\n",what,mode,ok ? "ok" : "refused");
+    return ok;
+}
+
+/* [U6 orig] plan 120: the Use of a bell / a pull chain, 0x32A1D: the first entry of the animated tiles whose tile is
+ * basetile[0xEC], if there is one, shows its four pictures for four frames each (0x1297E(1), the palette step 0x114D0), then its
+ * first one; 0x12C6C always. The entry's flag, which the hour's strikes use, is not touched. No wait in the original between the
+ * frames: here nuvie's own frame time. false: refused */
+bool U6ObjListBridge::bell()
+{
+    if(!shadow) return true;
+    if(cmd_on || !txns.empty())
+        { hook_unsupported("bell: inside an open command/transaction"); effects_note_refused(); return false; }
+    Game *game=Game::get_game();
+    TileManager *tiles=game->get_tile_manager();
+    const uint16 tile=game->get_obj_manager()->get_obj_tile_num(0xEC);
+    bool ok=true;
+    {
+        struct Phase {
+            U6ObjListBridge *b; unsigned &depth;
+            Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+            ~Phase() { --depth; b->effect_end(); }
+        } phase(this,effects_phase_depth);
+        EffectsHost host(this,true);
+        if(tiles->u6_anim_show(tile,0))
+        {
+            for(int i=0; i<16 && ok; ++i)
+            {
+                tiles->u6_anim_show(tile,(uint16)(i>>2));
+                if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST bell frame %d: %x\n",i,tiles->get_tile(tile)->tile_num);
+                ok=host.screen(1);
+                if(ok) { if(!game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP)) { palette_tick(); game->get_palette()->rotatePalette(); } game->get_event()->wait(); }
+            }
+            tiles->u6_anim_show(tile,0);
+        }
+        ok=ok && U6Effects::dispatch(host) && host.alive();
+    }
+    if(!ok) effects_note_refused();
     return ok;
 }
 

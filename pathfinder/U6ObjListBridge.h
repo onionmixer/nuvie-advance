@@ -874,6 +874,7 @@ public:
     int spell_vanish(Obj *o);                                    // 109i-42 §177: 0x225D6's 0x1AC65 with its spill - 1 deleted, -1 inactive / stopped
     bool flight_effects(const char *what);               // §513 F1: a drawn 37CBD flight's in-flight effects (U6DirtyRect::flight)
     bool spell_effects(int mode, const char *what);      // 109i-42 §179: 0x18F86 (mode 0), + 0x12C6C (1), 2A48 = 1 first (2)
+    bool bell(); // [U6 orig] plan 120: 0x32A1D without its sound: the bell tile's sixteen frames, 0x12C6C
     // 109i-42 §186: 0x213E1's 0x19D00 / 0x19D59 walk of a book - the direct children's quality bytes and "is a 0x3A" in
     // chain order (the model's; nuvie's list matches it since plan 109 §513 R2b-2c-5 S1a); false: inactive, or the book / a child unbound
     bool book_children(Obj *book, std::vector<std::pair<uint8, bool> > &kids);

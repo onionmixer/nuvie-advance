@@ -456,6 +456,19 @@ bool TileManager::tile_is_stackable(uint16 tile_num)
 
 // [U6 orig] 0x12035-1208B: the logical idle counter owns U6 animation mapping, including stopped entries.
 // This entry does not advance the counter; UI pause can refresh the current mapping/hour without an idle call.
+// [U6 orig] plan 120: the display driver's 0x4B with the first entry of this tile: its picture = the entry's first one + step
+bool TileManager::u6_anim_show(uint16 tile_num, uint16 step)
+{
+ for(uint16 i=0; i<animdata.number_of_tiles_to_animate && i<0x20; ++i)
+   if(animdata.tile_to_animate[i]==tile_num)
+   {
+     const uint16 from=(uint16)(animdata.first_anim_frame[i]+step);
+     if(from<0x200 && tile_num<2048) tileindex[tile_num]=from; // (0x2CC2 leaves a source past them alone)
+     return true;
+   }
+ return false;
+}
+
 bool TileManager::u6_update_at_counter(uint16 counter)
 {
  uint16 source[0x20];

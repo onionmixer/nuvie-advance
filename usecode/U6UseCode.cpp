@@ -1568,6 +1568,15 @@ bool U6UseCode::use_bell(Obj *obj, UseCodeEvent ev)
     Obj *bell = NULL;
     if(ev != USE_EVENT_USE)
         return(false);
+    if(U6ObjListBridge::get()->active()) // [U6 orig] plan 120: 0x32A1D - whichever of the two is used, no bell is looked for
+    {
+        if(U6ObjListBridge::get()->bell())
+        {
+            if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST bell sound\n");
+            Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_BELL); // 0x32AAD
+        }
+        return(true);
+    }
     if(obj->obj_n == OBJ_U6_BELL)
         bell = obj;
     else
@@ -4127,7 +4136,7 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
  //Add a temporary horse actor onto the map.
  if(obj->obj_n == OBJ_U6_HORSE_WITH_RIDER)
    {
-    u6_dismount(actor);
+    if(u6_dismount(actor)) bridge->spell_effects(3, "dismount"); // [U6 orig] plan 120: 0x34E0C 0x12C6C, also after "No room!"
     return true;
    }
  actor_obj = actor->make_obj();
@@ -4155,6 +4164,14 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
     player_actor->obj_flags = flags;
     if(tr)
       bridge->horse_mount_end(player_actor);
+    if(tr && bridge->active()) // [U6 orig] plan 120: 0x34B81 0x1838C on the horse's square, 0x34B86 0x12C6C
+    {
+      const unsigned generation = bridge->generation();
+      const uint16 cx = actor_obj->x, cy = actor_obj->y; const uint8 cz = actor_obj->z;
+      actor_manager->updateActors(cx, cy, cz);
+      obj_manager->update(cx, cy, cz, false);
+      if(bridge->active() && bridge->generation() == generation) bridge->spell_effects(3, "mount");
+    }
 
 	delete_obj(actor_obj);
    }
