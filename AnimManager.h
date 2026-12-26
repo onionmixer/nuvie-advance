@@ -37,6 +37,7 @@ class AnimManager
     SDL_Rect viewport; // clip anims to location
     std::list<NuvieAnim *> anim_list; // in paint order
     uint32 next_id;
+    unsigned update_depth; // plan 123: an animation's callback can run frames (a hit's flash) and so update() again
 
     uint8 tile_pitch;
 

@@ -65,7 +65,7 @@ static float get_relative_degrees(sint16 sx, sint16 sy, float angle_up)
 
 
 AnimManager::AnimManager(sint16 x, sint16 y, Screen *screen, SDL_Rect *clipto)
-                        : next_id(0)
+                        : next_id(0), update_depth(0)
 {
         map_window = Game::get_game()->get_map_window();
         tile_pitch = 16;
@@ -105,10 +105,13 @@ NuvieAnim *AnimManager::get_anim(uint32 anim_id)
 }
 
 
-/* Update all animations.
+/* Update all animations. Plan 123: a callback of the animation being updated can come back here through the frames it runs
+ * (a cannon ball that hits a person: the flash of the hit). Only the outermost update removes the finished ones - the one
+ * whose update is still on the stack is among them - and a finished one is not updated again until then.
  */
 void AnimManager::update()
 {
+        struct Depth { unsigned &d; Depth(unsigned &n) : d(n) { ++d; } ~Depth() { --d; } } depth(update_depth);
         U6ObjListBridge *b=U6ObjListBridge::get();
         bool u6=Game::get_game()->get_game_type()==NUVIE_GAME_U6;
         unsigned gen=b->generation(); bool active=b->active(),guarded=b->effect_busy();
@@ -116,12 +119,13 @@ void AnimManager::update()
         while(i != anim_list.end())
         {
             if(u6 && b->effects_frame_refused()) return;
-            if(!(*i)->cancelled) (*i)->updated = (*i)->update();
+            if(!(*i)->cancelled && (*i)->running) (*i)->updated = (*i)->update();
             if(u6 && guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();
             if(u6 && b->effects_frame_refused()) return;
             ++i;
         }
 
+        if(update_depth > 1) return;
         // remove completed animations
         i = anim_list.begin();
         while(i != anim_list.end())
@@ -146,7 +150,7 @@ void AnimManager::display(bool top_anims)
         AnimIterator i = anim_list.begin();
         while(i != anim_list.end())
         {
-            if(!(*i)->cancelled && (*i)->updated && ((top_anims && (*i)->top_anim) || !(*i)->top_anim))
+            if(!(*i)->cancelled && (*i)->running && (*i)->updated && ((top_anims && (*i)->top_anim) || !(*i)->top_anim))
             {
                 (*i)->display();
                 (*i)->updated = false;
