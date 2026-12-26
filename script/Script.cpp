@@ -542,6 +542,7 @@ static int nscript_u6_pickpocket_guard(lua_State *L);
 static int nscript_u6_pickpocket_end(lua_State *L);
 static int nscript_u6_pickpocket_read(lua_State *L);
 static int nscript_u6_look_weight(lua_State *L);
+static int nscript_u6_look_rest(lua_State *L);
 static int nscript_u6_obj_name(lua_State *L);
 
 static int nscript_load_text_from_lzc(lua_State *L);
@@ -1634,6 +1635,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_pushcfunction(L, nscript_u6_pickpocket_end);
    lua_setglobal(L, "u6_pickpocket_end");
 
+   lua_pushcfunction(L, nscript_u6_look_rest);
+   lua_setglobal(L, "u6_look_rest");
    lua_pushcfunction(L, nscript_u6_look_weight);
    lua_setglobal(L, "u6_look_weight");
 
@@ -11604,7 +11607,8 @@ static int nscript_u6_look_count(lua_State *L)
 	Obj *o = nscript_get_obj_from_args(L, 1);
 	if(o == NULL) return 0;
 	int n = 1;
-	std::string t = static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_count_name(o, &n);
+	Obj *first = Game::get_game()->get_event()->u6_look_first; // (plan 124: the count / article of the thing picked, the name of the one it moved to)
+	std::string t = static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_count_name(first ? first : o, &n, first ? o : NULL);
 	lua_pushstring(L, t.c_str());
 	lua_pushinteger(L, n);
 	return 2;
@@ -11622,6 +11626,21 @@ static int nscript_u6_obj_name(lua_State *L)
 	Obj *o = nscript_get_obj_from_args(L, 1);
 	if(o == NULL) return 0;
 	lua_pushstring(L, static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_name(o).c_str());
+	return 1;
+}
+
+/***
+[U6 orig] plan 124: Look 0x302F7 after the armour (U6UseCode::u6_look_rest)
+@function u6_look_rest
+@tparam Obj obj
+@treturn int 1 a text was read, 2 the line is ended and the search follows, 0 nothing printed
+@within Object
+ */
+static int nscript_u6_look_rest(lua_State *L)
+{
+	Obj *o = nscript_get_obj_from_args(L, 1);
+	if(o == NULL) return 0;
+	lua_pushinteger(L, static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_look_rest(o));
 	return 1;
 }
 

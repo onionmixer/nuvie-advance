@@ -698,6 +698,9 @@ friend class Magic; // FIXME
  // [U6 orig] plan 109i-42 §244 (S14 step 1): ds:B6B3, the last picked record (BSS 0 at start: entry 0x10000 zeroes
  // DS:322E..EDF9). Mirrored at 0x15747's map picks; the other writers are later steps. Nothing reads it yet
  int u6_pick_rec = 0;
+ MapCoord u6_look_at; // [U6 orig] plan 124: the picked square of the Look that runs (B6AF / B6B1)
+ Obj *u6_look_first = NULL; // the thing picked when Look moved on to another record (tiles 0x4DC / 0x4DD)
+ void u6_look_and_end(Obj *obj); // a Look at a thing without a pick (a double click): its search, the prompt
  bool u6_latch_pending = false; // [U6 orig] plan 109 §513 W6-1b-6b-1: ds:0578 left set - the next command read is 0x8E
  bool u6_use_stale = false; // [U6 orig] plan 109 §513 W6-1b-6b-2b-2: the potion / orb read ended by 0xA9 - the helper goes on with the words as they are
  int u6_pick_dark = 0; // [U6 orig] §246: ds:B6DF, 0x15747's black view tile (BSS 0)

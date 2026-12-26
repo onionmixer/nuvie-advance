@@ -773,8 +773,7 @@ void ViewManager::double_click_obj(Obj *obj, const MapCoord *use_square)
     if(Game::get_game()->get_usecode()->is_readable(obj)) // look at a scroll or book
     {
         event->set_mode(LOOK_MODE);
-        event->look(obj);
-        event->endAction(false); // FIXME: should be in look()
+        event->u6_look_and_end(obj);
     }
     else if(event->newAction(USE_MODE))
         event->select_obj(obj,NULL,use_square);

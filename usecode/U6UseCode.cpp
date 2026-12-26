@@ -456,7 +456,7 @@ int U6UseCode::u6_search(Obj *obj, uint16 x, uint16 y)
  * whole quantity word as a signed "%d ", class 2 without flag 0x80 (a lit torch) its count byte (1 too), anything else
  * the tile's article; a printed number sets the plural flag (value != 1, ds:049D), which the name's '/' '\' sections
  * follow - an article leaves it as it was */
-std::string U6UseCode::u6_count_name(Obj *o, int *count)
+std::string U6UseCode::u6_count_name(Obj *o, int *count, Obj *named)
 {
     TileManager *tm = game->get_tile_manager();
     uint16 tile = obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n;
@@ -477,6 +477,7 @@ std::string U6UseCode::u6_count_name(Obj *o, int *count)
         out = art[tm->u6_article(tile)];
         if(count) *count = 1;                             // [U6 orig] 0x2FF2D: 2FED1 returns 1 with an article
     }
+    if(named) tile = obj_manager->get_obj_tile_num(named->obj_n) + named->frame_n; // (plan 124: Look's wide sign - the name of the record it moved to)
     out += tm->u6_look_text(tile, MsgScroll::u6_plural);
     return out;
 }
@@ -2991,7 +2992,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
  if(ev == USE_EVENT_SEARCH)
     return(UseCode::search_container(obj));
- else if(ev == USE_EVENT_LOOK || ev == USE_EVENT_GET)
+ else if(ev == USE_EVENT_GET)
  {
     if(obj->quality != 0 && party->has_obj(OBJ_U6_SHIP_DEED, obj->quality))
     {
@@ -2999,8 +3000,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
         obj->set_ok_to_take(true);
       obj->quality = 0;
     }
-    if(ev == USE_EVENT_GET)
-      return true;
+    return true;
  }
 
  if(ev != USE_EVENT_USE)
@@ -3755,7 +3755,6 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
 /* construct a balloon using the balloon plans */
 bool U6UseCode::use_balloon_plans(Obj *obj, UseCodeEvent ev)
 {
- if(ev == USE_EVENT_LOOK) return look_sign(obj, ev);
  if(ev != USE_EVENT_USE) return false;
  scroll->display_string("\n");
  U6ObjListBridge *bridge = U6ObjListBridge::get();
@@ -4514,80 +4513,31 @@ bool U6UseCode::pass_quest_barrier(Obj *obj, UseCodeEvent ev)
 }
 
 
-/* LOOK: Get (possibly translate) book data for readable object. Disallow search
- * (return true) if book data was displayed.
- */
-bool U6UseCode::look_sign(Obj *obj, UseCodeEvent ev)
+/* [U6 orig] 0x2FE1F: the text `quality' of book.dat read from `obj' (NULL: a record without an object of nuvie's); true when it went to the scroll */
+bool U6UseCode::u6_read_text(int quality, Obj *obj)
 {
     char *data;
-    Book *book = game->get_book(); // ??
-
-    if(ev == USE_EVENT_LOOK)
+    bool scrolled = true;
+    // [U6 orig] plan 109i-42 ง272: 0x2FE1F - 091A(0), the word at 2 * (quality - 1) of book.dat is the offset,
+    // 0x2800 bytes from there into ds:4D50 (up to the file's end), then 09A8
+    std::string printed;
+    if(U6ObjListBridge::get()->active())
     {
-        InterfaceType interface = game->get_map_window()->get_interface();
-        // [U6 orig] plan 109i-42 ยง217b: 0x2FD67 - a type of ds:1CDA (book, book of circles, scroll, balloon plans, codex)
-        // on the map (flags & 0x18 == 0) is not read when |X - X(sel)| > 1 or |Y - Y(sel)| > 1 (0x3C3B:000C, signed
-        // 16-bit, no wrap; sel = roster[2C54], the alias's location bytes); ds:1CE4 (sign, sign arrow, picture, cross,
-        // tombstone) at any distance. Not read -> 0x302F7 prints ".\n" (0x30993) and calls 0x30031 (0x309B1): no usecode
-        // look here, so look_obj prints ".\n" and Event::search runs U6Search (the square is not near: nothing).
-        bool first_class = (obj->obj_n == OBJ_U6_BOOK || obj->obj_n == OBJ_U6_BOOK_OF_CIRCLES || obj->obj_n == OBJ_U6_SCROLL
-                            || obj->obj_n == OBJ_U6_BALLOON_PLANS || obj->obj_n == OBJ_U6_CODEX);
-        if(first_class && obj->is_on_map() && interface == INTERFACE_NORMAL)
-        {
-            int sel_x, sel_y;
-            game->get_event()->u6_selected_xy(&sel_x, &sel_y);
-            if(U6Combat::abs16((int)obj->x - sel_x) > 1 || U6Combat::abs16((int)obj->y - sel_y) > 1)
-            {
-                return false;
-            }
+        U6ObjListBridge::get()->song_request(0);
+        U6ObjListBridge::get()->book_load(quality);
+        if(U6DrvBlock::on())
+        {   // [U6 orig] plan 115a: the first printed character's colours can land in the text (0x17C83 reads it as it prints)
+            U6DrvBlock::text(0x48);
+            for(uint32 i = 0; U6ObjListBridge::get()->buf4d50_known(i) && U6ObjListBridge::get()->buf4d50()[i]; i++) printed += (char)U6ObjListBridge::get()->buf4d50()[i];
+            U6ObjListBridge::get()->b4d50_book = true;
         }
-        // nuvie: the reach test (the original has none - recorded) and the quality-0 rule
-        bool blocked = (interface != INTERFACE_IGNORE_BLOCK
-                        && !game->get_map_window()->can_get_obj(player->get_actor(), obj));
-        if((obj->quality == 0 && obj->obj_n != OBJ_U6_BOOK) || (!obj->is_in_inventory()
-          && (obj->obj_n == OBJ_U6_BOOK || obj->obj_n == OBJ_U6_SCROLL) && blocked))
-        {
-            scroll->display_string("\n");
-            return true; // display prompt
-        }
-        // read
-        if(items.actor_ref == player->get_actor())
-        {
-            // [U6 orig] plan 109i-42 ยง272: 0x2FE1F - 091A(0), the word at 2 * (quality - 1) of book.dat is the offset,
-            // 0x2800 bytes from there into ds:4D50 (up to the file's end), then 09A8; quality 0 seeks to -2 (unknown)
-            std::string printed;
-            if(U6ObjListBridge::get()->active())
-            {
-                U6ObjListBridge::get()->song_request(0);
-                U6ObjListBridge::get()->book_load(obj->quality);
-                if(U6DrvBlock::on())
-                {   // [U6 orig] plan 115a: the first printed character's colours can land in the text (0x17C83 reads it as it prints)
-                    U6DrvBlock::text(0x48);
-                    for(uint32 i = 0; U6ObjListBridge::get()->buf4d50_known(i) && U6ObjListBridge::get()->buf4d50()[i]; i++) printed += (char)U6ObjListBridge::get()->buf4d50()[i];
-                    U6ObjListBridge::get()->b4d50_book = true;
-                }
-                U6ObjListBridge::get()->music_select();
-            }
-            scroll->display_string(":\n\n");
-            uint8 book_num = obj->quality - 1;
-            if(obj->quality == 0)
-                book_num = 126;
-            if((data = book->get_book_data(book_num)))
-            {
+        U6ObjListBridge::get()->music_select();
+    }
+    scroll->display_string("\n\n");
+    if((data = game->get_book()->get_book_data(quality - 1)))
+    {
              if(!printed.empty()) { char *with = strdup(printed.c_str()); if(with) { free(data); data = with; } } // (its end can be overwritten: on into the next book)
-/*
-             // FIX Any alternate-font text is in < >, Runic is capitalized,
-             // Gargish is lower-case. Translations follow untranslated text and
-             // are wrapped in & &.
-             if(data[0] == '<' && data[strlen(data)-1] == '>') //Britannian text is wrapped in '<' '>' chars
-                {
-                 scroll->display_string(&data[1],strlen(data)-2, 1); // 1 for britannian font.
-                 scroll->display_string("\n",1);
-                }
-             else
-                {
-*/
-             bool using_gump = game->is_using_text_gumps();
+             bool using_gump = obj && game->is_using_text_gumps();
              if(using_gump)
              {
                  switch(obj->obj_n)
@@ -4619,58 +4569,72 @@ bool U6UseCode::look_sign(Obj *obj, UseCodeEvent ev)
              {
             	 scroll->set_autobreak(true);
             	 scroll->display_string(data,strlen(data)); //normal font
-            	 scroll->display_string("\n\t"); // '\t' = auto break off.
              }
-             //scroll->set_autobreak(false);
-//                }
+             scrolled = !using_gump;
              free(data);
-            }
-
-        }
-        return true;
     }
-    return false;
+    return scrolled;
 }
 
-
-/* LOOK: Display the current time. Disallow search.
- */
-bool U6UseCode::look_clock(Obj *obj, UseCodeEvent ev)
+/* [U6 orig] plan 124: the rest of Look 0x302F7 after the name, weight, damage and armour (0x3069B ..). Returns 1 when a text was
+ * read (no search follows), 2 when the line is ended and the search 0x30031 follows, 0 when the caller ends it with ".\n" first.
+ *  - a type of ds:1CDA (book, book of circles, scroll, balloon plans, codex; on the map only within 1 of roster[2C54] on both
+ *    axes: 0x2FD67) or ds:1CE4 (sign, sign arrow, picture, cross, tombstone; at any distance): on the map every record of the picked square
+ *    B6AF / B6B1 with a text byte (4EE5) in the list's order, else its own: ":" before the first, 0x2FE1F for each; then LF
+ *  - a clock, a sundial from 5 to 19 o'clock: the time */
+int U6UseCode::u6_look_rest(Obj *obj)
 {
-    GameClock *clock = game->get_clock();
-    if(obj->obj_n == OBJ_U6_SUNDIAL
-       && (clock->get_hour() < 5 || clock->get_hour() > 19))
-        return(true); // don't get time from sundial at night
-    if(ev == USE_EVENT_LOOK && items.actor_ref == player->get_actor())
+    const uint16 t = obj->obj_n;
+    const bool moved = game->get_event()->u6_look_first != NULL; // (the picked thing's type, a sign's, decides the list and the time)
+    if(!moved && t == OBJ_U6_SPELLBOOK && game->get_event()->u6_spellbook_opens(obj))
     {
-        scroll->display_string("\nThe time is ");
+        scroll->display_string("\n");
+        return 1;
+    }
+    GameClock *clock = game->get_clock();
+    if(!moved && (t == OBJ_U6_CLOCK || (t == OBJ_U6_SUNDIAL && clock->get_hour() > 4 && clock->get_hour() < 20)))
+    {
+        scroll->display_string("\n\nThe time is ");
         scroll->display_string(clock->get_time_string());
         scroll->display_string("\n");
         MsgScroll::u6_number(clock->get_minute()); // [U6 orig] 0x3092C..0x30988: "%d:%02d", the minutes last (plan 109i-39)
+        return 2;
     }
-    return(true);
-}
-
-
-/* test (need to determine use of true/false return)
- */
-bool U6UseCode::look_mirror(Obj *obj, UseCodeEvent ev)
-{
-//    ViewManager *view_manager = game->get_view_manager();
-    if(ev == USE_EVENT_LOOK && items.actor_ref == player->get_actor())
+    const bool first_class = t == OBJ_U6_BOOK || t == OBJ_U6_BOOK_OF_CIRCLES || t == OBJ_U6_SCROLL || t == OBJ_U6_BALLOON_PLANS || t == OBJ_U6_CODEX;
+    if(!first_class && t != OBJ_U6_SIGN && t != OBJ_U6_SIGN_ARROW && t != OBJ_U6_PICTURE && t != OBJ_U6_CROSS && t != OBJ_U6_TOMBSTONE)
+        return 0;
+    const InterfaceType interface = game->get_map_window()->get_interface();
+    if(first_class && obj->is_on_map() && interface == INTERFACE_NORMAL)
     {
-        uint16 x, y;
-        uint8 z;
-        items.actor_ref->get_location(&x, &y, &z);
-        if(x == obj->x && y > obj->y && y <= (obj->y + 2))
-        {
-            scroll->display_string("\nYou can see yourself!");
-            game->get_event()->display_portrait(items.actor_ref);
-        }
-        scroll->display_string("\n");
-        return(true);
+        // [U6 orig] plan 109i-42 ง217b: |X - X(sel)| > 1 or |Y - Y(sel)| > 1 (0x3C3B:000C, signed 16-bit, no wrap)
+        int sel_x, sel_y;
+        game->get_event()->u6_selected_xy(&sel_x, &sel_y);
+        if(U6Combat::abs16((int)obj->x - sel_x) > 1 || U6Combat::abs16((int)obj->y - sel_y) > 1)
+            return 0;
     }
-    return(false);
+    if((t == OBJ_U6_BOOK || t == OBJ_U6_SCROLL) && !obj->is_in_inventory() && interface == INTERFACE_FULLSCREEN
+       && !game->get_map_window()->can_get_obj(player->get_actor(), obj))
+        return 0;                                          // (nuvie's own interface: out of reach)
+    std::vector<std::pair<int, Obj *> > texts;
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    if(obj->is_on_map() && bridge->active())
+    {
+        const MapCoord at = game->get_event()->u6_look_at;
+        std::vector<int> recs = bridge->square_records(at.x, at.y);
+        for(size_t i = 0; i < recs.size(); i++)
+            if(bridge->record_quality(recs[i]))
+                texts.push_back(std::make_pair(bridge->record_quality(recs[i]), recs[i] >= 0x100 ? bridge->command_obj(recs[i]) : (Obj *)NULL));
+    }
+    else if(obj->quality)
+        texts.push_back(std::make_pair((int)obj->quality, obj));
+    if(!texts.empty())
+        scroll->display_string(":");
+    bool scrolled = texts.empty();
+    for(size_t i = 0; i < texts.size(); i++)
+        scrolled |= u6_read_text(texts[i].first, texts[i].second);
+    if(scrolled)
+        scroll->display_string(texts.empty() ? "\n" : "\n\t"); // '\t' = auto break off.
+    return texts.empty() ? 2 : 1;
 }
 
 
@@ -5473,22 +5437,6 @@ bool U6UseCode::gargish_vocabulary(Obj *obj, UseCodeEvent ev)
         player->set_gargish_flag(true);
     }
     return true;
-}
-
-/* LOOK: Print the name of a holy brazier, and not the normal description. */
-bool U6UseCode::holy_flame(Obj *obj, UseCodeEvent ev)
-{
-    if(obj->quality == 0 || obj->quality > 3)
-        return true; // use normal description
-    scroll->display_string("\nThe flame of ");
-    if(obj->quality == 1)
-        scroll->display_string("truth");
-    if(obj->quality == 2)
-        scroll->display_string("love");
-    if(obj->quality == 3)
-        scroll->display_string("courage");
-    scroll->display_string(".\n");
-    return false;
 }
 
 bool U6UseCode::cannot_unready(Obj *obj)

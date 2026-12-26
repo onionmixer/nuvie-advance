@@ -21,15 +21,15 @@ const U6ObjectType U6ObjectTypes[] =
 
     { OBJ_U6_STORM_CLOAK,0,0,USE_EVENT_READY,&U6UseCode::storm_cloak,OBJTYPE_NONE },
 
-    { OBJ_U6_SIGN,      255,0,USE_EVENT_LOOK,&U6UseCode::look_sign,OBJTYPE_BOOK },
-    { OBJ_U6_BOOK,      255,0,USE_EVENT_LOOK,&U6UseCode::look_sign,OBJTYPE_BOOK },
-    { OBJ_U6_SCROLL,    255,0,USE_EVENT_LOOK,&U6UseCode::look_sign,OBJTYPE_BOOK },
-    { OBJ_U6_PICTURE,   255,0,USE_EVENT_LOOK,&U6UseCode::look_sign,OBJTYPE_BOOK },
-    { OBJ_U6_SIGN_ARROW,255,0,USE_EVENT_LOOK,&U6UseCode::look_sign,OBJTYPE_BOOK },
-    { OBJ_U6_TOMBSTONE, 255,0,USE_EVENT_LOOK,&U6UseCode::look_sign,OBJTYPE_BOOK },
-    { OBJ_U6_CROSS,     255,0,USE_EVENT_LOOK,&U6UseCode::look_sign,OBJTYPE_BOOK },
-    { OBJ_U6_CODEX,       0,0,USE_EVENT_LOOK,&U6UseCode::look_sign,OBJTYPE_BOOK },
-    { OBJ_U6_BOOK_OF_CIRCLES, 255,0,USE_EVENT_LOOK,&U6UseCode::look_sign,OBJTYPE_BOOK },
+    { OBJ_U6_SIGN,      255,0,0,NULL,OBJTYPE_BOOK },
+    { OBJ_U6_BOOK,      255,0,0,NULL,OBJTYPE_BOOK },
+    { OBJ_U6_SCROLL,    255,0,0,NULL,OBJTYPE_BOOK },
+    { OBJ_U6_PICTURE,   255,0,0,NULL,OBJTYPE_BOOK },
+    { OBJ_U6_SIGN_ARROW,255,0,0,NULL,OBJTYPE_BOOK },
+    { OBJ_U6_TOMBSTONE, 255,0,0,NULL,OBJTYPE_BOOK },
+    { OBJ_U6_CROSS,     255,0,0,NULL,OBJTYPE_BOOK },
+    { OBJ_U6_CODEX,       0,0,0,NULL,OBJTYPE_BOOK },
+    { OBJ_U6_BOOK_OF_CIRCLES, 255,0,0,NULL,OBJTYPE_BOOK },
 
     { OBJ_U6_CRATE,        0,0,USE_EVENT_SEARCH,&U6UseCode::use_container,OBJTYPE_CONTAINER },
     { OBJ_U6_CRATE,      255,0,USE_EVENT_USE,   &U6UseCode::use_container,OBJTYPE_CONTAINER },
@@ -77,7 +77,6 @@ const U6ObjectType U6ObjectTypes[] =
     { OBJ_U6_CANDELABRA,255,0,USE_EVENT_USE,&U6UseCode::use_firedevice,OBJTYPE_NONE },
     { OBJ_U6_BRAZIER,   0,0,USE_EVENT_USE,&U6UseCode::use_firedevice,OBJTYPE_NONE },
     { OBJ_U6_BRAZIER,   1,0,USE_EVENT_USE,&U6UseCode::use_firedevice,OBJTYPE_NONE },
-    { OBJ_U6_BRAZIER,   2,0,USE_EVENT_LOOK,&U6UseCode::holy_flame,OBJTYPE_NONE },
     // [U6 orig] plan 109i-42 §219s: 0x35CC4 - a brazier with frame & 2 is a usable type whose Use prints "Not usable" (0x35EAB)
     // [U6 orig] after the range / barrier / hand tests, then the 0x35F2C cost
     { OBJ_U6_BRAZIER,   2,0,USE_EVENT_USE,&U6UseCode::u6_not_usable_late,OBJTYPE_NONE },
@@ -96,9 +95,6 @@ const U6ObjectType U6ObjectTypes[] =
     { OBJ_U6_CAVE,  255,0,USE_EVENT_PASS,&U6UseCode::enter_dungeon,OBJTYPE_NONE },
     { OBJ_U6_HOLE,  255,0,USE_EVENT_USE|USE_EVENT_PASS,&U6UseCode::enter_dungeon,OBJTYPE_NONE },
 
-    { OBJ_U6_CLOCK,     255,0,USE_EVENT_LOOK,&U6UseCode::look_clock,OBJTYPE_NONE },
-    { OBJ_U6_SUNDIAL,   255,0,USE_EVENT_LOOK,&U6UseCode::look_clock,OBJTYPE_NONE },
-    { OBJ_U6_MIRROR,    255,0,USE_EVENT_LOOK,&U6UseCode::look_mirror,OBJTYPE_NONE },
     { OBJ_U6_WELL,      255,0,USE_EVENT_USE,&U6UseCode::use_well,OBJTYPE_NONE },
     { OBJ_U6_POWDER_KEG,255,0,USE_EVENT_USE|USE_EVENT_MESSAGE,&U6UseCode::use_powder_keg,OBJTYPE_NONE },
     { OBJ_U6_GEM,         0,0,USE_EVENT_USE|USE_EVENT_MESSAGE,&U6UseCode::use_peer_gem,OBJTYPE_NONE },
@@ -134,11 +130,10 @@ const U6ObjectType U6ObjectTypes[] =
     { OBJ_U6_HORSE, 255,0,USE_EVENT_USE,&U6UseCode::use_horse,OBJTYPE_NONE },
     { OBJ_U6_HORSE_WITH_RIDER, 255,0,USE_EVENT_USE,&U6UseCode::use_horse,OBJTYPE_NONE },
 
-    { OBJ_U6_SHIP, 255,0,USE_EVENT_USE|USE_EVENT_SEARCH|USE_EVENT_LOOK,&U6UseCode::use_boat,OBJTYPE_NONE },
-    { OBJ_U6_SKIFF,255,0,USE_EVENT_USE|USE_EVENT_GET|USE_EVENT_LOOK,&U6UseCode::use_boat,OBJTYPE_NONE },
+    { OBJ_U6_SHIP, 255,0,USE_EVENT_USE|USE_EVENT_SEARCH,&U6UseCode::use_boat,OBJTYPE_NONE },
+    { OBJ_U6_SKIFF,255,0,USE_EVENT_USE|USE_EVENT_GET,&U6UseCode::use_boat,OBJTYPE_NONE },
     { OBJ_U6_RAFT,   0,0,USE_EVENT_USE,&U6UseCode::use_boat,OBJTYPE_NONE },
   // don't want OBJTYPE_BOOK so that we will always use the plans when double clicking 
-    { OBJ_U6_BALLOON_PLANS,0,0,USE_EVENT_LOOK,&U6UseCode::use_balloon_plans,OBJTYPE_NONE },
     { OBJ_U6_BALLOON_PLANS,255,0,USE_EVENT_USE,&U6UseCode::use_balloon_plans,OBJTYPE_NONE }, // [U6 orig] 0x35C6C has no frame check
     { OBJ_U6_BALLOON,255,0,USE_EVENT_USE,&U6UseCode::use_balloon,OBJTYPE_NONE }, // [U6 orig] folded Use has no frame gate
     { OBJ_U6_INFLATED_BALLOON,255,0,USE_EVENT_USE,&U6UseCode::use_balloon,OBJTYPE_NONE },

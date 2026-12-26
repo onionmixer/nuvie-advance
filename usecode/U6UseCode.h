@@ -79,9 +79,11 @@ class U6UseCode: public UseCode, public CallBack
  bool use_obj_at(Obj *obj, Actor *actor, uint16 x, uint16 y);
  bool u6_use_crate(Obj *obj, bool square_valid, uint16 x, uint16 y);
  bool look_obj(Obj *obj, Actor *actor);
+ int u6_look_rest(Obj *obj); // [U6 orig] plan 124: 0x302F7 after the armour
+ bool u6_read_text(int quality, Obj *obj); // 0x2FE1F
  bool pass_obj(Obj *obj, Actor *actor, uint16 x, uint16 y);
  bool search_obj(Obj *obj, Actor *actor);
- std::string u6_count_name(Obj *o, int *count = NULL); // [U6 orig] 0x2FED1 (returns the count, 1 for an article) + 0x1D15C
+ std::string u6_count_name(Obj *o, int *count = NULL, Obj *named = NULL); // [U6 orig] 0x2FED1 (returns the count, 1 for an article) + 0x1D15C
  std::string u6_name(Obj *o);       // [U6 orig] 0x1D15C alone: the name with the current ds:049D (plan 109i-39)
  int u6_trap(Obj *obj, Actor *viewer = NULL, bool strict = false); // 0x31F33: -1 refused, 0 absent, 1 executed
  bool u6_object_damage(Obj *obj, int amount);   // [U6 orig] 0x2C2E5's ordinary object branch; true only on completion
@@ -201,9 +203,6 @@ class U6UseCode: public UseCode, public CallBack
  bool use_crystal_ball(Obj *obj, UseCodeEvent ev);
  bool use_harpsichord(Obj *obj, UseCodeEvent ev);
  bool play_instrument(Obj *obj, UseCodeEvent ev);
- bool look_mirror(Obj *obj, UseCodeEvent ev);
- bool look_sign(Obj *obj, UseCodeEvent ev);
- bool look_clock(Obj *obj, UseCodeEvent ev);
  bool pass_quest_barrier(Obj *obj, UseCodeEvent ev);
  bool enter_dungeon(Obj *obj, UseCodeEvent ev);
  bool enter_moongate(Obj *obj, UseCodeEvent ev);
@@ -218,7 +217,6 @@ class U6UseCode: public UseCode, public CallBack
  bool storm_cloak(Obj *obj, UseCodeEvent ev);
  bool amulet_of_submission(Obj *obj, UseCodeEvent ev);
  bool gargish_vocabulary(Obj *obj, UseCodeEvent ev);
- bool holy_flame(Obj *obj, UseCodeEvent ev);
  
  protected:
 // supplementary

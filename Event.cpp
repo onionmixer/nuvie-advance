@@ -2383,7 +2383,7 @@ bool Event::look(Obj *obj) {
     return (false);
 
   if (obj) {
-    if (game->get_game_type() == NUVIE_GAME_U6) {
+    if (game->get_game_type() == NUVIE_GAME_U6 && !u6_look_first) { // (plan 124: uVar11 is the picked thing's type - a sign's)
       if (obj->obj_n == OBJ_U6_STATUE_OF_MONDAIN
           || obj->obj_n == OBJ_U6_STATUE_OF_MINAX
           || obj->obj_n == OBJ_U6_STATUE_OF_EXODUS) {
@@ -2766,6 +2766,18 @@ void Event::u6_look_ground(bool in_map, uint16 x, uint16 y, uint16 z) {
     scroll->display_string("\nSearching here, you find nothing.\n");
 }
 
+/* [U6 orig] plan 124: a double click's Look has no pick: the thing's own square. (nuvie's shortcut; the original's needs the L key) */
+void Event::u6_look_and_end(Obj *obj) {
+  u6_look_at = MapCoord(obj->x, obj->y, obj->z);
+  const bool more = look(obj);
+  if (more && game->get_game_type() == NUVIE_GAME_U6) {
+    if (obj->is_on_map())
+      search(obj, &u6_look_at);
+    endAction(true);
+  } else
+    endAction(false); // FIXME: should be in look()
+}
+
 // looks at the whatever is at MapWindow cursor location
 bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Actor *actor) {
   bool display_prompt = true;
@@ -2794,8 +2806,27 @@ bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Ac
   else if (actor && actor->is_visible())
     display_prompt = !look(actor);
   else if (obj) {
-    if (look(obj))
-      search(obj);
+    const MapCoord at = delayed ? map_window->get_cursorCoord() : MapCoord(x, y, z); // (a held click's x, y are the thing's own square)
+    u6_look_at = at;
+    if (game_type_u6() && obj->is_on_map()) {
+      // [U6 orig] plan 124: 0x305A1-0x305F4 - the second half of a wide sign (tiles 0x4DC / 0x4DD): the first thing of the square above /
+      // to the left is named, weighed, read; the count or article stays the picked one's
+      const uint16 tile = obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n;
+      U6ObjListBridge *b = U6ObjListBridge::get();
+      if ((tile == 0x4DC || tile == 0x4DD) && b->active() && b->idle_for_query()) {
+        bool ok = false;
+        const int r = b->pick_transform('L', b->obj_record(obj), at.x, at.y, player->u6_aboard(), false, ok);
+        Obj *to = ok && r >= 0x100 ? b->command_obj(r) : NULL;
+        if (to && to != obj) {
+          u6_look_first = obj;
+          obj = to;
+        }
+      }
+    }
+    const bool more = look(obj);
+    u6_look_first = NULL;
+    if (more)
+      search(obj, game_type_u6() ? &at : NULL);
     else
       display_prompt = false;
   } else if (game_type_u6())
@@ -6299,9 +6330,13 @@ void Event::u6_latch_complete() {
       bool prompt = !look(a2);
       endAction(prompt);
     } else if (o2) {
+      const MapCoord at((uint16) u6_pick_x, (uint16) u6_pick_y, o2->z);
+      u6_look_at = at;
+      const uint16 rt = ro ? obj_manager->get_obj_tile_num(ro->obj_n) + ro->frame_n : 0;
+      u6_look_first = (ro != o2 && (rt == 0x4DC || rt == 0x4DD)) ? ro : NULL; // (0x1AE's other part: before the article)
       bool prompt = look(o2);
+      u6_look_first = NULL;
       if (prompt && o2->is_on_map()) {
-        const MapCoord at((uint16) u6_pick_x, (uint16) u6_pick_y, o2->z);
         search(o2, &at); // (0x2F69:09A1 with B6AF / B6B1 as they are; the original's listing at that square: recorded)
       }
       endAction(prompt);
@@ -9788,8 +9823,7 @@ void Event::multiuse(uint16 wx, uint16 wy) {
     set_mode(LOOK_MODE);
     if (obj->is_on_map())
       u6_face_cursor(); // [U6 orig] 0x302F7's turn (plan 102b)
-    look(obj);
-    endAction(false); // FIXME: should be in look()
+    u6_look_and_end(obj);
   } else if (game->get_game_type() == NUVIE_GAME_U6
       && (obj->obj_n == OBJ_U6_SHRINE
           || obj->obj_n == OBJ_U6_STATUE_OF_MONDAIN
@@ -9874,7 +9908,10 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
             && !map_window->tile_is_black(input.obj->x,
                                           input.obj->y,
                                           input.obj)))) {   // look() returns false if prompt was already printed
+      u6_look_at = MapCoord(input.obj->x, input.obj->y, input.obj->z);
       bool prompt_in_endAction = look(input.obj);
+      if (prompt_in_endAction && game_type_u6() && input.obj->is_on_map())
+        search(input.obj, &u6_look_at);
       endAction(prompt_in_endAction);
     } else if (input.type == EVENTINPUT_MAPCOORD && input.actor && input.actor->is_visible()) {
       bool prompt = !look(input.actor);
@@ -10359,8 +10396,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       if (usecode->is_readable(obj)) // look at a scroll or book
       {
         set_mode(LOOK_MODE);
-        look(obj);
-        endAction(false); // FIXME: should be in look()
+        u6_look_and_end(obj);
         return;
       }
       set_mode(USE_MODE);

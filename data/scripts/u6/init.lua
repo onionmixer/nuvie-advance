@@ -223,12 +223,15 @@ function look_obj(obj)
       print(" and can absorb "..ac.." point"..(ac ~= 1 and "s" or "").." of damage")
    end
 
-   --FIXME usecode look description should be lua code.
-   if usecode_look(obj) then
+   -- [U6 orig] plan 124: the texts, the clocks; 1: read, no search; 2: the line is ended, the search follows
+   local rest = u6_look_rest(obj)
+   if rest == 1 then
       print("\n")
       return false
+   elseif rest == 2 then
+      return true
    end
-   
+
    print(".\n");
    local player_loc = player_get_location();
    if g_show_stealing == true and obj.getable == true and player_loc.z == 0 and obj.ok_to_take == false then

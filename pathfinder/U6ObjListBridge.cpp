@@ -16334,6 +16334,16 @@ int U6ObjListBridge::rear_other_part(int a)
     return rear_other_part_in(*m, a);
 }
 
+/* [U6 orig] the records 0x19C1A / 0x19C2F give for a square of the current level, in their order */
+std::vector<int> U6ObjListBridge::square_records(int x, int y)
+{
+    std::vector<int> v;
+    if(shadow && !in_seq_update()) sync_payload();
+    if(shadow)
+        for(int c = m->first_at(m->level, y, x, m->tf2tab, m->bttab); c >= 0; c = m->next_at()) v.push_back(c);
+    return v;
+}
+
 int U6ObjListBridge::rear_other_part_in(U6ObjList::Mem &mm, int a)
 {
     U6ObjList::Mem *m = &mm;                             // the same body on the given model
