@@ -19304,15 +19304,6 @@ int U6ObjListBridge::torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bo
     bool full = arm && arm2;
     if(!lit && !full)
     {
-        // [U6 orig] 0x13305(0) after lighting deletes a lit torch with count byte 0 among the party's direct records
-        // (state != 0x10, 0x133E5-0x13477) - not translated here
-        for(int i = 0; i < party->get_party_size(); i++)
-        {
-            int a = party->get_actor(i)->get_actor_num();
-            for(int c = m->first_child(a); c >= 0; c = m->next_child(a, c))
-                if((m->flags[c] & 0x18) != 0x10 && (m->objw[c] & 0x3FF) == 0x5A && (m->objw[c] >> 10) == 1 && (m->qty[c] & 0xFF) == 0)
-                    { stop("torch: 0x13305(0) would burn out a party member's spent torch (not translated)"); return -1; }
-        }
         // [U6 orig] plan 109i-42 §198: a single torch in a container (st == 8) becomes state 0x18 inside it - the model
         // does so; nuvie lights it in place (torch_use_end compares)
         if(q > 1 && st == 0 && o->z != m->level)

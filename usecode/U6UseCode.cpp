@@ -5286,9 +5286,12 @@ bool U6UseCode::u6_use_torch(Obj *obj)
     torch->qty = 0xc8; //torch duration. updated in lua advance_time()
     if(torch->is_readied() && !(cut && torch == obj))       // (0x13305 walks the member's records: it does not find a cut one)
         actor_manager->get_actor_holding_obj(torch)->add_light(TORCH_LIGHT_LEVEL);
-    scroll->display_string("\nTorch is lit.\n");
     game->get_map_window()->updateBlacking();
     bridge->torch_use_end(torch);
+    // [U6 orig] plan 123: 0x32806 0x13305(0) - a time step of no turns (its draws, the wind, the party's lit torches, the
+    // light level), then the text; it can delete a party member's spent torch: obj and torch are not read after it
+    game->get_script()->call_advance_time(0);
+    scroll->display_string("\nTorch is lit.\n");
     game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x32661's tail (04C0 0x92) -> 0x1DF45
     return true;
 }
