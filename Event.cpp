@@ -2994,13 +2994,13 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
   scroll->display_string(u6_map_move ? ".\n" : ".\n\n"); // [U6 orig] 0x31677 "%s.\n"
 
   if (pushrel_x == 0 && pushrel_y == 0) {
-    scroll->display_prompt();
+    if (u6_map_move) u6_prompt(); else scroll->display_prompt();
     endAction();
     return true;
   }
   if (u6_map_move) {
     u6_move_map(from, to, pushrel_x, pushrel_y);
-    scroll->display_prompt();
+    u6_prompt();
     endAction();
     return true;
   }
@@ -3291,6 +3291,12 @@ bool Event::u6_container_accepts(Obj *dest, Obj *src) {
  *    from dir >> 1); else a cannon whose frame differs only turns; else the record is relocated (0x1B26F).
  * Not verified: whether an actor standing on the destination is the square's first record (nuvie never
  * inserts into a container under an actor) - the shadow model compares the two decisions (plan 28 19.8). */
+/* [U6 orig] plan 124: 033A is 0 when a command begins (0x13A67 before the read); what nuvie has pending when the "To " is answered belongs to
+ * something else (a step's update after the M key) and stays */
+bool Event::u6_move_033a_asked() {
+  return U6ObjListBridge::get()->peek_033a() || view_manager->u6_033a_pending();
+}
+
 void Event::u6_move_end_033a() { // [U6 orig] plan 114c: 0x31F22, 033A = 0 - what 0x1B26F asked for is not drawn
   U6ObjListBridge::get()->take_033a();
   view_manager->u6_clear_033a();
@@ -3312,6 +3318,7 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
   Actor *rec_actor = NULL;
   Obj *rec_obj = NULL;
   bool known = true;
+  const bool asked = u6_move_033a_asked();
   const bool changed = u6_take_dir_rec(rec, rec_actor, rec_obj, known); // [U6 orig] 0x3168F.. read B6B3 again
   if (!known)
     return;
@@ -3327,7 +3334,7 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
                           ? view_manager->get_inventory_view()->get_inventory_widget() : NULL;
   if (obj_manager->get_obj_weight_unscaled(type) == 0 || type == 0x19B) {
     scroll->display_string("\nNot possible\n");
-    if (changed)
+    if (!asked)
       u6_move_end_033a();
     return;
   }
@@ -3371,7 +3378,7 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
     bridge->cmd_move_map_end(U6OL_MOVE_MAP_INSERT, push_obj, dest, insert, orig_insert, to.x, to.y, to.z);
     if (game_type_u6())
       bridge->spell_effects(0, "move"); // [U6 orig] plan 118: 0x318C2 0x18F86 (not after "Blocked")
-    if (changed)
+    if (!asked)
       u6_move_end_033a();
     return;
   }
@@ -3392,7 +3399,8 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
     u6_dir_rec_move(push_actor, push_obj, to);
     if (game_type_u6())
       bridge->spell_effects(0, "move");
-    u6_move_end_033a();
+    if (!asked)
+      u6_move_end_033a();
     return;
   } else if (push_actor) {
     push_actor->move(to.x, to.y, to.z, ACTOR_FORCE_MOVE | ACTOR_IGNORE_DANGER);
@@ -3404,6 +3412,8 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
     bridge->cmd_move_map_end(kind, push_obj, NULL, insert, orig_insert, to.x, to.y, to.z);
   if (!blocked && game_type_u6())
     bridge->spell_effects(0, "move");
+  if (!blocked && !asked)
+    u6_move_end_033a();
 }
 
 /* [U6 orig] 0x1B687 as cmd_move and 0x30A4E call it, with the masked type (0x31568-0x31571, 0x30A5F):
@@ -3781,6 +3791,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   Actor *leader = player->get_actor();
   int cls = u6_move_stack_class(src->obj_n);
   uint16 qty = u6_inv_qty;
+  const bool asked = u6_move_033a_asked();
   // the map square picked (if any): the turn uses B6A3/B6A5 instead (plan 102b); the range test reads it (0x319AF)
 
   if (!obj && !actor) {
@@ -3894,6 +3905,8 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     view_manager->u6_status_number(true); // [U6 orig] 0x31F11..0x31F1D: 0x1E272 at the common end (plan 109i-39b2)
     if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
       view_manager->u6_e70f_capture(); // (2b: its 0x1DF45's grid)
+    if (!asked)
+      u6_move_end_033a(); // [U6 orig] plan 124: 0x31F22 - an open bag stays open
     u6_move_inv_end(true);
     return;
   }
@@ -3994,6 +4007,8 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   view_manager->u6_status_number(true); // [U6 orig] 0x31F1D: 0x1E272 after the name (plan 109i-39b2)
   if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
     view_manager->u6_e70f_capture(); // (2b: its 0x1DF45's grid)
+  if (!asked)
+    u6_move_end_033a();
   u6_move_inv_end(true);
 }
 
@@ -11601,7 +11616,7 @@ void Event::u6_mdir_nowhere(bool a9) {
   endAction(true);
   if (a9) { // (the latch set again: the command loop's next read is 0x8E - "what?")
     scroll->display_string("what?\n");
-    scroll->display_prompt();
+    u6_prompt();
   }
 }
 

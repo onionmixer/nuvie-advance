@@ -610,7 +610,7 @@ friend class Magic; // FIXME
  int u6_dir_rec0 = NO_DIR_REC, u6_dir_rec_changed = NO_DIR_REC;
  void u6_dir_panel_tail(int code, int c, bool icon, bool up, bool mapf, bool no_cursor, bool spell2);
  bool u6_take_dir_rec(int &rec, Actor *&a, Obj *&o, bool &known); // true: another record; known false: nuvie has nothing for it
- void u6_move_end_033a();
+ bool u6_move_033a_asked(); void u6_move_end_033a();
  void u6_dir_rec_move(Actor *a, Obj *o, const MapCoord &to);      // 0x1B26F(B6B3)
  bool u6_tk_panel_input(const SDL_Event *event);
  void u6_tk_panel_fallback();

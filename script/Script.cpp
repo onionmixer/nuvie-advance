@@ -5953,7 +5953,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,k); lua_pushinteger(L,cv ? (int)cv->get_party_member_num() : -1); return 2; }
     else if(!strcmp(op,"drop-instant")) { g->get_event()->u6_drop_instant = lua_toboolean(L,2) != 0; return 0; } // plan 109 §513 3a-2 (test only): land a Drop without the flight
     else if(!strcmp(op,"u6-033a")) { // plan 109 §513 2b-4a (test only, read-only): ViewManager's pending ds:033A
-        lua_pushinteger(L,g->get_view_manager()->u6_033a_pending()); return 1; }
+        lua_pushinteger(L,g->get_view_manager()->u6_033a_pending()); lua_pushinteger(L, U6ObjListBridge::get()->peek_033a() ? 1 : 0); return 2; } // (plan 124: and the model's, taken at the next checkpoint)
     else if(!strcmp(op,"u6-checkpoint")) { // plan 109 §513 2b-1 (test only): Event::update's command checkpoint (0x13A67) now
         g->get_event()->u6_command_checkpoint(); return 0; }
     else if(!strcmp(op,"prompt-hidden")) { Event *e=g->get_event(); lua_pushboolean(L,e->u6_prompt_no_cursor); lua_pushboolean(L,e->u6_use_first_hidden); lua_pushboolean(L,g->get_magic()->u6_spell_focus0()); lua_pushinteger(L,e->u6_cast_0492); return 4; } // plan 109 §513 PB-4b-5a (test only): ds:0492 0 in the prompt, Use's first read ended hidden, the running spell at 0492 0 (a staff / PB-4b-5b a Cast), the Cast's dispatch 0492
