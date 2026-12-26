@@ -6112,6 +6112,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(cv->running()) cv->continue_script();
         lua_pushboolean(L,cv->running()); lua_pushboolean(L,g->get_scroll()->is_input_open()); lua_pushboolean(L,g->get_scroll()->get_page_break());
         if(cv->get_allowed_input()) lua_pushstring(L,cv->get_allowed_input()); else lua_pushnil(L); return 4; }
+    else if(!strcmp(op,"screen-canon")) { // plan 116a (test only): the colours really on the screen, each as the first palette index of that colour ("ff": of none), 320 x 200, then that index for 0..255; [2] true: a frame first
+        if(lua_toboolean(L,2)) g->get_gui()->Display();
+        std::string s; char e[4]; Screen *sc=g->get_screen(); std::map<uint32,int> first; for(int i=0;i<256;i++) first.insert(std::make_pair(sc->selftest_colour((uint8)i),i));
+        for(int y=0;y<200;y++) for(int x=0;x<320;x++) { std::map<uint32,int>::const_iterator k=first.find(sc->selftest_raw((uint16)(x+g->get_game_x_offset()),(uint16)(y+g->get_game_y_offset()))); snprintf(e,sizeof(e),"%02x",k==first.end()?0xFF:k->second); s+=e; }
+        for(int i=0;i<256;i++) { snprintf(e,sizeof(e),"%02x",first[sc->selftest_colour((uint8)i)]); s+=e; }
+        lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"latent-clock")) { uint16 x,y; lua_pushboolean(L,g->get_map_window()->u6_latent_clock(x,y)); return 1; } // plan 116a (test only, read-only)
+    else if(!strcmp(op,"save-dialog")) { g->get_event()->saveDialog(); return 0; } // plan 116a (test only): as ActionSaveDialog
     else if(!strcmp(op,"bar-show")) { g->get_command_bar()->Show(); return 0; } // plan 116 (test only): as Game.cpp 415 after the hook
     else if(!strcmp(op,"map-show")) { g->get_map_window()->Show(); return 0; } // plan 109 §513 R2b-2b3b-1f (test only): as Game.cpp 391 after the hook
     else if(!strcmp(op,"bg-show")) { g->get_background()->Show(); return 0; } // plan 109 §513 N12 (test only): as Game.cpp 388 after the hook

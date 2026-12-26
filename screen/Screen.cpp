@@ -1035,6 +1035,15 @@ static const char TileGlobe[][11*11] =
 }
 };
 
+/* [U6 orig] plan 116a: 0x18DB1's light of a source - 4 - ds:05EA[|dx| * 8 + |dy|] + level, 0..4 (r = level + 4). The tables 1..7 above
+ * are this; 8..10 (the avatar's levels 4..6) differ from it in the outer rows of the window. */
+static int u6_globe_light(int r, int dx, int dy)
+{
+	static const uint8 dist[6][6] = { { 0, 1, 2, 3, 4, 5 }, { 1, 1, 2, 3, 4, 5 }, { 2, 2, 3, 4, 5, 6 }, { 3, 3, 4, 4, 5, 6 }, { 4, 4, 5, 5, 6, 7 }, { 5, 5, 6, 6, 7, 7 } };
+	const int l = r - dist[abs(dy)][abs(dx)];
+	return l < 0 ? 0 : l > 4 ? 4 : l;
+}
+
 void Screen::clearalphamap8( uint16 x, uint16 y, uint16 w, uint16 h, uint8 opacity, bool party_light_source)
 {
 	switch( lighting_style )
@@ -1162,6 +1171,7 @@ void Screen::drawalphamap8globe( sint16 x, sint16 y, uint16 r )
 			rad = r - 1;
 		else
 			rad = 5;
+		const bool u6 = r >= 8 && Game::get_game()->get_game_type() == NUVIE_GAME_U6;
 		x += SHADING_BORDER;
 		y += SHADING_BORDER;
         //Draw using "original" lighting
@@ -1172,7 +1182,7 @@ void Screen::drawalphamap8globe( sint16 x, sint16 y, uint16 r )
 					continue;
 				if( y + j - rad < 0 || y + j - rad >= shading_rect.h  )
 					continue;
-				shading_data[(y+j-rad)*shading_rect.w+(x+i-rad)] = MIN( shading_data[(y+j-rad)*shading_rect.w+(x+i-rad)] + TileGlobe[r-1][j*(rad*2+1)+i], 4 );
+				shading_data[(y+j-rad)*shading_rect.w+(x+i-rad)] = MIN( shading_data[(y+j-rad)*shading_rect.w+(x+i-rad)] + (u6 ? u6_globe_light(r, i - rad, j - rad) : TileGlobe[r-1][j*(rad*2+1)+i]), 4 );
 			}
         return;
     }

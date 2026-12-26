@@ -661,6 +661,10 @@ public:
     struct ScrByte { uint8 v; unsigned lines; int ch; };
     std::map<long, ScrByte> scr_over;                     // written bytes that nothing has drawn over yet
     void view_clock();
+    // plan 116a (read-only): the cell lists of the window as 0x1297E walks them. Is the model's view the one of the map's centre now?
+    bool view_current() const;
+    int view_listed(uint16 x, uint16 y, uint16 tile, int &col, int &row) const;   // 1: listed at the square x, y (its cell), 0: not, -1: not current
+    bool view_find(uint16 tile, int &col, int &row) const;                       // the first cell that lists it (rows first)
     std::vector<uint8> scr_ds, scr_buf, scr_known; std::vector<std::pair<int,int> > scr_rain;
     unsigned scr_gen = ~0u, scr_counter = 0; int scr_cursor = 0, scr_cx = 0, scr_cy = 0; bool scr_rain_ok = true;
     void view_payload(U6ObjList::Mem &trial, uint8 *mf); void view_inputs(U6ObjList::Mem &trial, uint8 *v, uint16 cx, uint16 cy);

@@ -2100,6 +2100,37 @@ void U6ObjListBridge::view_clock()
     U6Layer::ww(&view_ds[0], 0xECC6, s.seg);
 }
 
+bool U6ObjListBridge::view_current() const
+{
+    if(!shadow || view_ds.size() < 0x10000) return false;
+    uint16 x, y; uint8 z;
+    Game::get_game()->get_map_window()->u6_effect_centre(x, y); Game::get_game()->get_map_window()->get_level(&z);
+    return U6BackBuffer::rw(&view_ds[0], 0x2C5A) == z && U6BackBuffer::rw(&view_ds[0], 0x2C56) == x && U6BackBuffer::rw(&view_ds[0], 0x2C58) == y;
+}
+
+static bool view_cell_lists(const uint8 *ds, int cell, uint16 tile)
+{
+    int k = ds[0xE567 + cell];
+    for(int guard = 0; k && guard < 256; guard++, k = ds[0xE5E0 + k])
+        if((U6BackBuffer::rw(ds, (uint16)(0xD5DC + 2 * k)) & 0x7FF) == tile) return true;
+    return false;
+}
+
+int U6ObjListBridge::view_listed(uint16 x, uint16 y, uint16 tile, int &col, int &row) const
+{
+    if(!view_current()) return -1;
+    const int mask = m->level ? 0xFF : 0x3FF;
+    col = (x - U6BackBuffer::rw(&view_ds[0], 0x2C56) + 5) & mask; row = (y - U6BackBuffer::rw(&view_ds[0], 0x2C58) + 5) & mask;
+    return col < 11 && row < 11 && view_cell_lists(&view_ds[0], row * 11 + col, tile);
+}
+
+bool U6ObjListBridge::view_find(uint16 tile, int &col, int &row) const
+{
+    for(int i = 0; i < 121; i++)
+        if(view_cell_lists(&view_ds[0], i, tile)) { col = i % 11; row = i / 11; return true; }
+    return false;
+}
+
 bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> &known)
 {
     if(view_ds.empty() || !bb_load()) return false;
@@ -23269,6 +23300,7 @@ bool U6ObjListBridge::view_light_turn(bool torch)
     if(l == view_light)
         return true;
     view_light = l;
+    Game::get_game()->get_map_window()->updateAmbience();           // plan 116a: nuvie's own light map at the same moment, not at the turn's end
     if(cmd_on || !txns.empty())
         { stop("light level: changed inside another operation (its 0x18F86 is not translated there)"); return false; }
     return effect_render(true);
@@ -23418,7 +23450,7 @@ void U6ObjListBridge::view_inputs(U6ObjList::Mem &trial, uint8 *v, uint16 cx, ui
         }
     view_live = v;
     U6Layer::ww(v, 0x6824, tb); U6Layer::ww(v, 0x6826, sight ? 0x5000 : 0x1000);
-    U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x5E8,view_special);
+    U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x2C5A,(uint16)trial.level); U6Layer::ww(v,0x5E8,view_special);
     v[0x2C55]=view_light;
     v[0x2C5D]=(uint8)Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION);
     memcpy(v+0x8E51,trial.terrain.tiles,sizeof(trial.terrain.tiles));

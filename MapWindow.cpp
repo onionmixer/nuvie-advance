@@ -1558,14 +1558,18 @@ void MapWindow::u6_clock_hands(uint16 x, uint16 y)
  int hx[3], hy[3];
  U6BackBuffer::clock_hands(game->get_clock()->get_hour(), game->get_clock()->get_minute(), hx, hy);
  const bool moved = U6DrvBlock::on();
+ int col = x, row = y;
+ // plan 116a: a cell without light (its floor word is 0x1BC) does not list its clock; the points on the screen are at the cell's own place
+ if(moved && U6ObjListBridge::get()->view_listed(WRAPPED_COORD(cur_x + x, cur_level), WRAPPED_COORD(cur_y + y, cur_level), u6_clock_tile, col, row) == 0)
+   return;
  for(int i = 0; i < 3; i++)
    {
     if(!moved)
       screen->blit(area.x+(x*16)-cur_x_add+hx[i],area.y+(y*16)-cur_y_add+hy[i],(unsigned char *)&black,8,1,1,1,false,&clip_rect);
     else if(u6_screen_n == 0)
       u6_hands_late.push_back(std::make_pair(area.x+(x*16)-cur_x_add+hx[i], area.y+(y*16)-cur_y_add+hy[i])); // (over the border)
-    if(moved && y == 10 && x >= 1 && x <= 9)
-      U6DrvBlock::dot(x*16+hx[i], y*16+hy[i], 0);
+    if(moved && row == 10 && col >= 1 && col <= 9)
+      U6DrvBlock::dot(col*16+hx[i], row*16+hy[i], 0);
    }
 }
 
@@ -1755,6 +1759,13 @@ bool MapWindow::u6_latent_clock(uint16 &cx, uint16 &cy)
  u6_effect_centre(ox, oy);
  const int bx = (int)ox - 5, by = (int)oy - 5;
  const uint16 clock = obj_manager->get_obj_tile_num(OBJ_U6_CLOCK);
+ if(U6ObjListBridge::get()->view_current())   // plan 116a: the list itself (a clock in the dark is not on it)
+   {
+    int col, row;
+    if(!U6ObjListBridge::get()->view_find(clock, col, row)) return false;
+    cx = (uint16)(bx + col); cy = (uint16)(by + row);
+    return true;
+   }
  auto tmp_pos = [&](int row, int col, int &pos) -> bool {
    const int tx = WRAP_VIEWP(cur_x, (uint16)WRAPPED_COORD(bx + col, cur_level), map_width) + TMP_MAP_BORDER;
    const int ty = by + row - cur_y + TMP_MAP_BORDER;
