@@ -4446,6 +4446,12 @@ void Event::u6_city_alarm() {
   }
 }
 
+/* [U6 orig] plan 124: 0x1462B - every prompt is "\n%s:\n%>" (ds:048A), with its own line break */
+void Event::u6_prompt() {
+  scroll->display_string("\n");
+  scroll->display_prompt();
+}
+
 /* [U6 orig] cmd_get 0x30F85 for the square `coord' (plan 28 15). Returns whether something was taken. */
 Obj *Event::u6_get_select(MapCoord coord) {
   TileManager *tm = game->get_tile_manager();
@@ -4473,7 +4479,7 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
   Actor *leader = player->get_actor();
   if (!r || !r->is_on_map()) {
     scroll->display_string("nothing\n");
-    scroll->display_prompt();
+    u6_prompt();
     return false;
   }
   u6_face_cursor(); // [U6 orig] 0x30F85: 0x146A9(B6A5, B6A3) -> 0x263D4 before the name (plan 102b)
@@ -4481,7 +4487,7 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
   scroll->display_string("\n");
   if (abs((int)coord.x - (int)leader->get_x()) > 1 || abs((int)coord.y - (int)leader->get_y()) > 1) {
     scroll->display_string("\nOut of range!\n");
-    scroll->display_prompt();
+    u6_prompt();
     return false;
   }
   // [U6 orig] 0x310EC-0x3111B (plan 109i-42 §158): tileflag[basetile[type] + frame] & 8 -> printf("\n%s", "Not
@@ -4503,7 +4509,7 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
     scroll->display_string("\n");
     if (!game->get_script()->call_actor_wound_msg(leader))
       return false;
-    scroll->display_prompt();
+    u6_prompt();
     return false;
   }
   // [U6 orig] plan 109 §513 C1a: 30F85.c 53-55 / 116-118 / 141-143 - E6F6's counts around the Get: 2C54 != 04B3 or
@@ -4520,7 +4526,7 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
     scroll->display_string("\nNot possible\n");
     if (!u6_same)
       view_manager->u6_cache_count_member();
-    scroll->display_prompt();
+    u6_prompt();
     return false;
   }
   sint16 cap = (sint16)(leader->get_strength() * 20);
@@ -4530,7 +4536,7 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
     scroll->display_string("\nThe total is too heavy.\n");
     if (!u6_same)
       view_manager->u6_cache_count_member();
-    scroll->display_prompt();
+    u6_prompt();
     return false;
   }
   player->subtract_movement_points(3);
@@ -4560,7 +4566,7 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
           view_manager->u6_cache_set_slot(2, rec);
         else if (view_manager->u6_cache_slot(5) != 0) {
           scroll->display_string("No free hand\n");
-          scroll->display_prompt();
+          u6_prompt();
           return false;
         } else
           view_manager->u6_cache_set_slot(5, rec);
@@ -4568,7 +4574,7 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
     } else if (shown == leader && leader->inventory_get_readied_object(ACTOR_ARM) != NULL
         && (leader->inventory_get_readied_object(ACTOR_ARM_2) != NULL || leader->is_double_handed_obj_readied())) {
       scroll->display_string("No free hand\n");
-      scroll->display_prompt();
+      u6_prompt();
       return false;
     }
     U6ObjListBridge::get()->cmd_get_begin(r);
@@ -4624,7 +4630,7 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
     U6ObjListBridge::get()->spell_effects(0, "get"); // [U6 orig] plan 118: 0x3140F 0x18F86
   if (!u6_same)
     view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x3142A 0x1D998(roster[04B3])
-  scroll->display_prompt();
+  u6_prompt();
   map_window->updateBlacking();
   return true;
 }
@@ -6258,7 +6264,7 @@ void Event::u6_latch_complete() {
     const MapCoord at((uint16) u6_pick_x, (uint16) u6_pick_y, player->get_actor()->get_z());
     if (b < 0 || (live && (ob->model().flags[b] & 0x18))) {
       scroll->display_string("nothing\n");
-      scroll->display_prompt();
+      u6_prompt();
     } else if (b >= 0x100) {
       Obj *o = ob->command_obj(b);
       if (!o && getenv("U6_OBJLIST_TRACE"))
@@ -6290,7 +6296,7 @@ void Event::u6_latch_complete() {
         scroll->display_string("\nOut of range!\n");
       else
         scroll->display_string("\nNot possible\n"); // (a damaging actor tile first, 30F85.c 45-47: not met by actor types - recorded)
-      scroll->display_prompt();
+      u6_prompt();
     }
     endAction();
     return;
@@ -10038,7 +10044,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
     if (game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && input.type == EVENTINPUT_OBJECT
         && input.obj && !input.obj->is_on_map()) {
       scroll->display_string("nothing\n"); // as u6_get's refusal
-      scroll->display_prompt();
+      if (game_type_u6()) u6_prompt(); else scroll->display_prompt();
     } else if (input.type == EVENTINPUT_OBJECT)
       perform_get(input.obj);
     else if (input.type == EVENTINPUT_MAPCOORD_DIR)
@@ -11356,9 +11362,9 @@ bool Event::u6_empty_inventory_pick() {
       scroll->display_string("Thou dost see nothing.\n");
       break;
     case TALK_MODE: scroll->display_string("nothing!\n"); break;
-    case GET_MODE: // nuvie's Get prompt spacing (u6_get's refusals: no LF before the prompt - recorded)
+    case GET_MODE:
       scroll->display_string("nothing\n");
-      scroll->display_prompt();
+      u6_prompt();
       endAction();
       return true;
     default: scroll->display_string("nothing\n"); break; // Drop, Move, Use

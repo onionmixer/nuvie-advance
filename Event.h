@@ -700,6 +700,7 @@ friend class Magic; // FIXME
  int u6_pick_rec = 0;
  MapCoord u6_look_at; // [U6 orig] plan 124: the picked square of the Look that runs (B6AF / B6B1)
  Obj *u6_look_first = NULL; // the thing picked when Look moved on to another record (tiles 0x4DC / 0x4DD)
+ void u6_prompt(); // [U6 orig] plan 124: the prompt with its line break
  void u6_look_and_end(Obj *obj); // a Look at a thing without a pick (a double click): its search, the prompt
  bool u6_latch_pending = false; // [U6 orig] plan 109 §513 W6-1b-6b-1: ds:0578 left set - the next command read is 0x8E
  bool u6_use_stale = false; // [U6 orig] plan 109 §513 W6-1b-6b-2b-2: the potion / orb read ended by 0xA9 - the helper goes on with the words as they are
