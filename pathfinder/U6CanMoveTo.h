@@ -48,7 +48,10 @@ inline int type_index(uint16_t obj_n)
             return i;
     return -1;
 }
-inline uint16_t type_flags(int ti) { return ti < 0 ? DEFAULT_FLAGS : TYPE_FLAGS[ti]; }
+// plan 113s S3c-6: bits of a type's word written over in the program's memory (0x350E:0242 + 2 * ti; for the life of the program)
+struct FlagsOver { uint16_t x[64]; FlagsOver() { for(int i = 0; i < 64; i++) x[i] = 0; } };
+inline FlagsOver &flags_over() { static FlagsOver f; return f; }
+inline uint16_t type_flags(int ti) { return ti < 0 ? DEFAULT_FLAGS : TYPE_FLAGS[ti] ^ flags_over().x[ti]; }
 
 struct Tiles // tile flag access (original tile numbers)
 {

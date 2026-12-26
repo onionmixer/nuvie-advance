@@ -130,6 +130,7 @@ class Magic : public CallBack {
     void u6_staff_unstage() { u6_staff_staged.set = false; } // the Use always clears what the cast did not take
     void display_spell_incantation(uint8 index);
     static bool u6_odd_name(uint8 n, std::string &name);   // (PB-4b-5c-5d-3b-2: Detect Magic's name of a number without a spell)
+    static std::string u6_syllable(int k);     // (plan 113s S3c-6)
     static const char *u6_odd_words(uint8 n);   // (PB-4b-5c-5d-3b: the words of a number without a spell)
 
     uint16 callback(uint16 msg, CallBack *caller, void *data = NULL);

@@ -2529,7 +2529,7 @@ bool U6UseCode::use_firedevice_message(Obj *obj, bool lit)
  if(lit)
    scroll->display_string(" is lit.\n");
  else
-   scroll->display_string(" is doused.\n");
+   scroll->display_string(U6ObjListBridge::get()->ds_text(0x222F, " is doused.\n")); // [U6 orig] 0x3294A (plan 113s S3c-6)
 
  return true;
 }

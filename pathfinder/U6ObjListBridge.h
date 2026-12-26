@@ -688,6 +688,10 @@ public:
     void code_end(const CodeFate *f);
     void code_use(int when);
     void code_stop(long lin);
+    bool code_altered(long lin, int v);                  // S3c-6: the same behind a guard
+    static bool text_letter(int v); bool text_const(int a);
+    std::string ds_text(int a, const char *text); std::string spell_text(uint8 n, const char *name);
+    std::string syllable_text(int k, const char *word); bool syllables_altered(bool names);   // S3c-6: a text of the data segment as it is now
     bool code_changed(long lin, int v);                  // plan 113s S3c-2: this byte is this value now
     bool code_dies(long lin, int v); void code_wait(); void code_delay(bool on, int unit); void code_sound(int id);   // S3c-4
     void code_rune() { ds_put(0x3428, ds_get(0x3428) | 8); }   // 0x17ABA with BX = the table's place

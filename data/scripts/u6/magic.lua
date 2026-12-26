@@ -17,7 +17,9 @@ function magic_print_invocation_string(spell_num)
 		if i ~= 1 then
 			print(" ")
 		end
-		print(magic_syllable_tbl[string.sub(invocation, i, i)])
+		local l = string.sub(invocation, i, i)
+		local word = magic_syllable_tbl[l]
+		print(word ~= nil and u6_sched_live ~= nil and u6_sched_live("syllable", string.byte(l) - 97, word) or word) -- plan 113s S3c-6
 	end
 end
 
@@ -191,7 +193,8 @@ function magic_spell_name(spell_num)
 	local odd = u6_odd_spell_name and u6_odd_spell_name(spell_num)
 	if odd then return odd end
 	if magic[spell_num+1] ~= nil then
-		return magic[spell_num+1].name
+		local name = magic[spell_num+1].name
+		return u6_sched_live ~= nil and u6_sched_live("spellname", spell_num, name) or name -- plan 113s S3c-6: ds:0C24's text as it is now
 	end
 	
 	return "Unknown"

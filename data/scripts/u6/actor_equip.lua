@@ -53,10 +53,12 @@ function u6_monster_equipment(monster_idx, spells, weapons, armour, treasure, rn
 	end
 
 	-- armour
+	-- plan 113s S3c-6: 0x3615D altered to push es - every piece is the word 0x350E, the monster table's segment
+	local es = u6_sched_live ~= nil and u6_sched_live("code", "armour")
 	chance = 2
 	for _, b in ipairs(armour) do
 		if rnd(1, chance) == 1 then
-			add(b, 0, 1, 0x39, 0)
+			if es then add(0x10E, 13, 1, 0x39, 0) else add(b, 0, 1, 0x39, 0) end
 		end
 		chance = chance * 2
 	end

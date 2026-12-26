@@ -406,7 +406,7 @@ bool Magic::cast(uint16 *resolved_spell)
   {
     // [U6 orig] 0x25AC9-0x25AED: pending letters print "(%s)"; only typed Enter added the 0x15F18 newline.
     event->scroll->display_string("(");
-    event->scroll->display_string(spell[index]->name);
+    event->scroll->display_string(U6ObjListBridge::get()->spell_text(index, spell[index]->name));
     event->scroll->display_string(")\n");
     if(u6_route_row)
       clear_cast_buffer();
@@ -414,12 +414,12 @@ bool Magic::cast(uint16 *resolved_spell)
   else if(cast_buffer_len != 0)
   {
     event->scroll->display_string("\n(");
-    event->scroll->display_string(spell[index]->name);
+    event->scroll->display_string(U6ObjListBridge::get()->spell_text(index, spell[index]->name));
     event->scroll->display_string(")\n");;
   }
   else
   {
-    event->scroll->display_string(spell[index]->name);
+    event->scroll->display_string(U6ObjListBridge::get()->spell_text(index, spell[index]->name));
     event->scroll->display_string("\n\"");
     display_spell_incantation(index);
     event->scroll->display_string("\"\n");
@@ -641,6 +641,11 @@ bool Magic::cast(uint16 *resolved_spell)
  * NULL: not known */
 const char *Magic::u6_odd_words(uint8 n)
 {
+	if(U6ObjListBridge::get()->syllables_altered(n >= 0x80)) // plan 113s S3c-6: ds:[BF0 + ..] goes on into the spells' names at C24
+	{
+		U6ObjListBridge::get()->stop("the words of a number without a spell while a syllable or a spell's name is altered (not translated)");
+		return NULL;
+	}
 	switch(n)
 	{
 		case 0x8A : return "Kal Heal Magic Arrow";
@@ -695,6 +700,13 @@ bool Magic::u6_odd_name(uint8 n, std::string &name)
 	return n < 0x80 && Game::get_game()->get_magic()->get_spell(n) == NULL;
 }
 
+// [U6 orig] the word ds:[BF0 + 2k] as it is now (plan 113s S3c-6) and the space behind it
+std::string Magic::u6_syllable(int k)
+{
+	const std::string s(syllable[k]);
+	return U6ObjListBridge::get()->syllable_text(k, s.substr(0, s.length() - 1).c_str()) + " ";
+}
+
 void Magic::display_spell_incantation(uint8 index)
 {
 	if(spell[index] == NULL)
@@ -705,7 +717,7 @@ void Magic::display_spell_incantation(uint8 index)
 	}
 	string incantation_str;
 	for(uint8 i=0; spell[index]->invocation[i] != '\0'; i++)
-		incantation_str += syllable[spell[index]->invocation[i] - SDLK_a];
+		incantation_str += u6_syllable(spell[index]->invocation[i] - SDLK_a);
 
 	incantation_str.erase(incantation_str.size() - 1); // get rid of extra space at the end
 	event->scroll->display_string(incantation_str);
@@ -713,7 +725,7 @@ void Magic::display_spell_incantation(uint8 index)
 
 void Magic::show_spell_description(uint8 index)
 {
-	event->scroll->display_string(spell[index]->name);
+	event->scroll->display_string(U6ObjListBridge::get()->spell_text(index, spell[index]->name));
 	event->scroll->display_string("-");
 	display_spell_incantation(index);
 	display_ingredients(index);
@@ -1006,7 +1018,7 @@ uint16 Magic::callback(uint16 msg, CallBack *caller, void *data)
                 if(cast_buffer_len<4)
                 { 
                 	cast_buffer_str[cast_buffer_len++]=sym;
-                	event->scroll->display_string(syllable[sym - SDLK_a]);
+                	event->scroll->display_string(u6_syllable(sym - SDLK_a));
                 	return 1; // handled the event
                 }
                 return 1; // handled the event
@@ -1016,7 +1028,7 @@ uint16 Magic::callback(uint16 msg, CallBack *caller, void *data)
                 if(cast_buffer_len>0)
                 { 
                   	cast_buffer_len--; // back up a syllable FIXME, doesn't handle automatically inserted newlines, so we need to keep track more. (THAT SHOULD BE DONE BY MSGSCROLL)
-                    size_t len=strlen(syllable[cast_buffer_str[cast_buffer_len]-SDLK_a]);
+                    size_t len=u6_syllable(cast_buffer_str[cast_buffer_len]-SDLK_a).length();
                 	while(len--) event->scroll->remove_char();
                     	event->scroll->Display(true);
                 	return 1; // handled the event

@@ -3847,6 +3847,7 @@ static int nscript_u6_sched_live(lua_State *L)
       const char *f = luaL_checkstring(L, 2);
       if(!strcmp(f, "case")) { lua_pushboolean(L, b->code_case(luaL_checkinteger(L, 3))); return 1; } // S3c-3a: 0x29BDA's case
       if(!strcmp(f, "average")) { b->code_use(U6ObjListBridge::CodeFate::AVERAGE); lua_pushboolean(L, b->active()); return 1; } // S3c-4b: 0x2A4B6
+      if(!strcmp(f, "armour")) { lua_pushboolean(L, b->code_altered(0x2E39D, 0x06)); return 1; } // S3c-6: 0x3615D
       if(!strcmp(f, "avg")) { lua_pushboolean(L, b->code_changed(0x22A99, 0x02)); return 1; } // S3c-2c: 0x2A857
       if(!strcmp(f, "avgy")) // S3c-4: 0x2A860 adds its word to ds:EB81
       {
@@ -3861,6 +3862,8 @@ static int nscript_u6_sched_live(lua_State *L)
       lua_pushboolean(L, b->code_run(h));
       return 1;
    }
+   if(!strcmp(op, "syllable")) { lua_pushstring(L, b->syllable_text(luaL_checkinteger(L, 2), luaL_checkstring(L, 3)).c_str()); return 1; }
+   if(!strcmp(op, "spellname")) { lua_pushstring(L, b->spell_text((uint8)luaL_checkinteger(L, 2), luaL_checkstring(L, 3)).c_str()); return 1; } // plan 113s S3c-6
    if(!strcmp(op, "turnend")) { b->code_turn(2); return 0; } // plan 113s S3c-2: 0x2AB7A has returned (0x1312A's volcano comes after it)
    if(!strcmp(op, "turn") || !strcmp(op, "actor")) { lua_pushboolean(L, b->code_turn(op[0] == 'a')); return 1; }   // plan 112t: 0x2AB7A, 0x29BDA
    if(!on) { lua_pushboolean(L, false); return 1; }
@@ -6511,6 +6514,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"alcohol")) { g->get_player()->add_alcohol((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113s S3c-4b (test only)
     else if(!strcmp(op,"type")) { const char *t=luaL_checkstring(L,2); for(; *t; t++) if(*t=='\b') g->get_scroll()->input_buf_remove_char(); else g->get_scroll()->input_buf_add_char(*t); return 0; } // (test only)
     else if(!strcmp(op,"prompt")) { MsgScroll *ms=g->get_scroll(); ms->display_string("\n"); ms->display_prompt(); return 0; } // plan 113s S3c-4b (test only)
+    else if(!strcmp(op,"bag-text")) { g->get_scroll()->display_string(b->ds_text(0x2002,"\n\nCan't move to another person's bag.\n")); return 0; } // plan 113s S3c-6 (test only): Event.cpp prints it so
+    else if(!strcmp(op,"spell-describe")) { g->get_magic()->show_spell_description((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113s S3c-6 (test only)
     else if(!strcmp(op,"text-line")) { lua_pushstring(L,g->get_scroll()->u6_test_line((int)luaL_checkinteger(L,2)).c_str()); return 1; } // plan 113s S3c-4 (test only, read-only)
     else if(!strcmp(op,"music")) { g->get_sound_manager()->musicPlay(luaL_checkstring(L,2),0); return 0; } // plan 113s S3c-4 (test only): a new song
     else if(!strcmp(op,"music-off")) { g->get_sound_manager()->set_music_enabled(false); return 0; } // (test only)

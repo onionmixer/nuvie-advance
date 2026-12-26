@@ -3729,6 +3729,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     return;
   }
   const char *msg = NULL;
+  std::string bag;
   if (u6_is_move_container(obj->obj_n)) { // [U6 orig] plan 112o: 0x314F9, the topmost holder of both
     U6ObjListBridge::get()->ring_top(obj);
     U6ObjListBridge::get()->ring_top(src);
@@ -3736,7 +3737,10 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   if (!u6_is_move_container(obj->obj_n))
     msg = "\n\nnot a container\n";
   else if (obj->get_actor_holding_obj() != src->get_actor_holding_obj())
-    msg = "\n\nCan't move to another person's bag.\n";
+  { // [U6 orig] 0x31C5D (plan 113s S3c-6: the text as it is now)
+    bag = U6ObjListBridge::get()->ds_text(0x2002, "\n\nCan't move to another person's bag.\n");
+    msg = bag.c_str();
+  }
   else if (U6ObjListBridge::get()->active() && U6ObjListBridge::get()->thing_rec(src) >= 0 && U6ObjListBridge::get()->thing_rec(src) < 0x100)
     msg = "\n\nIt's too big to fit inside a container.\n"; // [U6 orig] plan 112q: 3151B.c 247 (ds:2029): a thing that is an actor's record
   else if (src->is_readied())

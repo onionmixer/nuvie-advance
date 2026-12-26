@@ -2538,7 +2538,7 @@ void ViewManager::u6_spell_page_over(SpellView *sv, Actor *who)
    {
     const uint8 q = sv->u6_cell_spell(k);
     Spell *sp = mg ? mg->get_spell(q) : NULL;
-    const char *name = sp ? sp->name : "";
+    const std::string name = sp ? U6ObjListBridge::get()->spell_text(q, sp->name) : "";
     for(int i = 0; name[i] && 1 + i < 18; i++)
       u6_spell_text.ch[k + 1][1 + i] = (uint8)name[i];
     char num[12];

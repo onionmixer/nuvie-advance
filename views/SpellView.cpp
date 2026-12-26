@@ -626,7 +626,7 @@ void SpellView::display_spell_text(Spell *spell, uint16 line_num, uint8 selected
 	char num_str[4];
 	line_num++;
 
-	font->drawString(screen, spell->name, area.x + 16, area.y+(line_num * 8));
+	font->drawString(screen, U6ObjListBridge::get()->spell_text(spell->num, spell->name).c_str(), area.x + 16, area.y+(line_num * 8));
 	snprintf(num_str, 3, "%d", (int)(sint16)get_available_spell_count(spell));
 	font->drawString(screen, num_str, area.x + NEWMAGIC_BMP_W-24, area.y+(line_num * 8));
 

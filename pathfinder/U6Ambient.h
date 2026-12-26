@@ -3,6 +3,7 @@
 // [U6 orig] 0x37345, 0x13867 and WT98. Native PCM is a separate output boundary.
 #include "U6Render.h"
 #include <stddef.h>
+#include <string.h>
 
 namespace U6Ambient {
 
@@ -23,9 +24,20 @@ static const uint8_t tune0[] = {2,6,6,0,0,2,7,7,0,0,6,11,8,11,9,6,8,7,2,6,0,0,0,
 static const uint8_t tune1[] = {3,4,6,0,12,0,0,0,9,9,11,9,8,9,7,0,2,3,4,0,11,0,0,0,8,8,9,8,7,8,6,0,3,4,6,0,12,0,9,0,9,0,11,9,8,9,7,7,8,9,11,0,7,0,8,0,6,0,9,0,0,0,0,0,255};
 static const uint16_t frequency[] = {3116,3497,3926,4159,4406,4668,5240,5882,6231,6602,6995,7851};
 
+// The tunes as they are in the data segment now: a byte there can be written over (plan 113s S3c-6; for the life of the program)
+struct Tunes { uint8_t t[2][sizeof(tune1)]; Tunes() { memcpy(t[0],tune0,sizeof(tune0)); memcpy(t[1],tune1,sizeof(tune1)); } };
+inline Tunes &tunes() { static Tunes t; return t; }
+// a note (ds:28DA / 2910, not the FF at the end) or a rest over one of them; false: another place or value
+inline bool poke_tune(int a, int v)
+{
+	const int song=a>=0x2910, i=a-(song ? 0x2910 : 0x28DA);
+	if(i<0 || i>=(int)(song ? sizeof(tune1) : sizeof(tune0))-1 || v<0 || v>(int)(sizeof(frequency)/sizeof(frequency[0]))) return false;
+	tunes().t[song][i]=(uint8_t)v;
+	return true;
+}
 inline bool valid_tune(const U6Render::State &r)
 { return r.song<2 && r.position<(r.song ? sizeof(tune1)-1 : sizeof(tune0)-1); }
-inline uint8_t note(const U6Render::State &r) { return (r.song ? tune1 : tune0)[r.position]; }
+inline uint8_t note(const U6Render::State &r) { return tunes().t[r.song ? 1 : 0][r.position]; }
 inline int sar2(uint16_t v) { int n=U6ObjList::Mem::s16(v); return n>=0 ? n/4 : -((-n+3)/4); }
 
 // [U6 orig] plan 109 §513 E2: with a count past 4 (the out-of-range byte write to ECAB), 37345 goes on reading entries past the

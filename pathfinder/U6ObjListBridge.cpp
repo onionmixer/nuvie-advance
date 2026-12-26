@@ -16372,7 +16372,7 @@ bool U6ObjListBridge::horse_dismount_end(Actor *rider, Actor *horse)
 
 // (the reference environment: below)
 enum { REF_DS = 0x35A90, REF_CODE = 0x8240, REF_DRV = 0x45AA0, REF_TILES = 0x4A1E0, REF_WIN = 0x4C5E0, REF_SCHED = 0x53EE0, REF_HEAP = 0x54A98,
-       REF_MAPTILES = 0x581A0, REF_MAPTILES_END = 0x74C40 };
+       REF_MAPTILES = 0x581A0, REF_MAPTILES_END = 0x74C40, REF_TYPES = 0x35322 };
 
 bool U6ObjListBridge::ds_put(int a, int v)
 {
@@ -16452,11 +16452,76 @@ bool U6ObjListBridge::ds_put(int a, int v)
     }
     ViewManager *vm = Game::get_game()->get_view_manager();
     if(a >= 0xE6F9 && vm->u6_e6f9_n_read(a - 0xE6F9) >= 0 && vm->u6_e6f9_n_modelled(a - 0xE6F9, (uint8)v)) { vm->u6_e6f9_n_write(a - 0xE6F9, (uint8)v); return true; }
+    // plan 113s S3c-6: bytes nothing writes in play, whose readers take them as they are: a note of the ambient tunes, a letter of a text
+    if(U6Ambient::poke_tune(a, v) || (text_const(a) && (v == 0 || text_letter(v) || v == ds_image(a)))) { ref_over[REF_DS + (long)a] = (uint8)v; return true; }
     if(ds_const(a) == v) return true;                    // plan 113s: the byte that is there
     char b[160];
     snprintf(b, sizeof(b), "a write to ds:%04X, a variable whose use is not translated", a);
     stop(b);
     return false;
+}
+
+// plan 113s S3c-6: a character 0x17A13 has no case for and 0x1753A takes as a letter of its word (1..8: the font's pictures)
+bool U6ObjListBridge::text_letter(int v) { return (v >= 1 && v <= 8) || (v > 0x20 && v < 0x7F && !strchr("#$%&*/<>@\\^`", v)); }
+
+// " is doused." (ds:222F, 0x3294A alone prints it), Move's words about another one's bag (ds:2002, 0x31C5D alone), the syllables (the
+// words ds:0BF0 + 2k) and the spells' names (ds:0C24 + 2n; not where a number that is no spell points)
+bool U6ObjListBridge::text_const(int a)
+{
+    static std::vector<uint8> in;
+    if(in.empty())
+    {
+        in.assign(0x10000, 0);
+        for(int k = 0x222F; k < 0x223A; k++) in[k] = 1;
+        for(int k = 0x2004; k < 0x2027; k++) in[k] = 1;
+        for(int n = 0; n < 26; n++)
+            for(int k = ds_image(0x0BF0 + 2 * n) | ds_image(0x0BF1 + 2 * n) << 8; ds_image(k); k++) in[k] = 1;
+        for(int n = 0; n < 0x100; n++)
+        {
+            const int p = ds_image(0x0C24 + 2 * n) | ds_image(0x0C25 + 2 * n) << 8;
+            if(p < 0x1071 || p >= 0x135F || (n >= 0x80 && !in[p])) continue;
+            int from = p;
+            while(n >= 0x80 && ds_image(from - 1)) from--;
+            for(int k = from; ds_image(k); k++) in[k] = n < 0x80;
+        }
+    }
+    return in[a & 0xFFFF] != 0;
+}
+
+// the text GAME.EXE has at ds:a as it is now (a 0 ends it)
+std::string U6ObjListBridge::ds_text(int a, const char *text)
+{
+    std::string s(text);
+    if(!ref_over.empty())
+        for(size_t k = 0; k < s.length(); k++)
+        {
+            const std::map<long, uint8>::const_iterator o = ref_over.find(REF_DS + a + (long)k);
+            if(o == ref_over.end()) continue;
+            if(!o->second) { s.erase(k); break; }
+            s[k] = (char)o->second;
+        }
+    return s;
+}
+
+std::string U6ObjListBridge::syllable_text(int k, const char *word)
+{
+    if(ref_over.empty() || k < 0 || k > 25) return word;
+    return ds_text(ds_image(0x0BF0 + 2 * k) | ds_image(0x0BF1 + 2 * k) << 8, word);
+}
+
+// one of the syllables' letters (ds:1005..1070), with names one of the spells' (.. 135E) too, is not GAME.EXE's
+bool U6ObjListBridge::syllables_altered(bool names)
+{
+    if(ref_over.empty()) return false;
+    for(std::map<long, uint8>::const_iterator o = ref_over.lower_bound(REF_DS + 0x1005); o != ref_over.end() && o->first < REF_DS + (names ? 0x135F : 0x1071); ++o)
+        if(o->second != ds_image((int)(o->first - REF_DS))) return true;
+    return false;
+}
+
+std::string U6ObjListBridge::spell_text(uint8 n, const char *name)
+{
+    if(ref_over.empty() || n >= 0x80) return name;
+    return ds_text(ds_image(0x0C24 + 2 * n) | ds_image(0x0C25 + 2 * n) << 8, name);
 }
 
 // plan 113s S2: a record's count word - the object's (the commands change it there), but for a body part (nuvie's own use of it) and for a count
@@ -17084,6 +17149,13 @@ bool U6ObjListBridge::ref_poke(long lin, int v)
         }
     }
     if(lin >= 0 && lin < REF_DS && ref_peek(lin) == v) return true;   // (the byte that is there)
+    // plan 113s S3c-6: the monster types' words (file 3D0E2): bit 0x400, the way through walls, which 0x25D7F alone reads
+    if(lin >= REF_TYPES && lin < REF_TYPES + 0x80 && ((lin - REF_TYPES) & 1) && ((ref_peek(lin) ^ v) & 0xFF) == 0x04)
+    {
+        U6CanMoveTo::flags_over().x[(lin - REF_TYPES) >> 1] ^= 0x400; ref_over[lin] = (uint8)v;
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the code byte %05lX is now %02X (a monster type's word)\n", lin, v);
+        return true;
+    }
     if(((lin >= REF_CODE && lin < REF_DS) || (lin >= REF_DRV && lin < REF_TILES)) && code_write(lin, v)) return true;
     char b[200];
     snprintf(b, sizeof(b), "a write through an altered table pointer to %05lX (%s: the original runs on with it changed, not translated)", lin,
@@ -17185,6 +17257,7 @@ const U6ObjListBridge::CodeFate *U6ObjListBridge::code_fate(long lin, int v)
         { 0x22CC9, 0x08, CodeFate::PORT, "0x2AA87", NULL },   // cmp al, [8E08] for [8E50]: Party's 0x2A8DA
         { 0x14EDB, 0x08, CodeFate::PORT, "0x1CC9A", NULL },   // the mirror looks for somebody below the square with record X's y: U6View / U6Render
         { 0x0AD99, 0x01, CodeFate::PORT, "0x12B58", NULL },   // the corner 0x1B5 at 1,1: U6BackBuffer::border, MapWindow::drawBorder
+        { 0x2E39D, 0x06, CodeFate::PORT, "0x3615D", NULL },   // S3c-6: push es - the armour of 0x3600E is the word 350E: actor_equip.lua
         { 0x1E39D, 0x02, CodeFate::NEVER, "0x26159", NULL },  // test flags, 0x201: the flags are one byte (0x25FB9, 0x260DB: ah = 0)
     };
     for(size_t k = 0; k < sizeof(fate) / sizeof(fate[0]); k++)
@@ -17428,6 +17501,8 @@ bool U6ObjListBridge::code_changed(long lin, int v)
     return shadow && !code_late.empty() && code_late.count(lin) && ref_peek(lin) == v;
 }
 
+bool U6ObjListBridge::code_altered(long lin, int v) { return shadow && code_alt.count(lin) && ref_peek(lin) == v; }
+
 int U6ObjListBridge::code_party_limit(int n) { return code_changed(0x22CC9, 0x08) ? ds_get(0x8E08) : n; }
 
 bool U6ObjListBridge::code_write(long lin, int v)
@@ -17477,6 +17552,8 @@ bool U6ObjListBridge::code_run(CodeGuards h, long skip)
     for(std::map<long, CodeByte>::const_iterator c = code_alt.begin(); c != code_alt.end(); ++c)
         if((c->second.guards & h) && c->first != skip)
         {
+            const CodeFate *port = code_fate(c->first, ref_peek(c->first));
+            if(port && port->when == CodeFate::PORT && !port->what) continue;   // S3c-6: made where it is asked for (code_altered)
             int n = 0;
             for(std::map<long, CodeByte>::const_iterator d = code_alt.begin(); d != code_alt.end(); ++d)
                 if(d->second.guards & h) n++;
