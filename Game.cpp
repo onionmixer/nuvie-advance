@@ -788,6 +788,41 @@ void Game::stats_changed()
 }
 
 
+/* one pass of the main loop */
+void Game::play_frame()
+{
+  if(cursor) cursor->clear(); // restore cursor area before GUI events
+
+  event->update();
+  if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) { event->wait(); return; }
+  if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
+  {
+    palette->rotatePalette();
+    if(game_type != NUVIE_GAME_U6 || !U6ObjListBridge::get()->tiles_before_idle())
+      tile_manager->update();
+    actor_manager->twitchActors();
+  }
+  if(game_type != NUVIE_GAME_U6 || !event->u6_turn_wait()) // plan 126: a command is not over yet
+    actor_manager->moveActors(); // update/move actors for this turn
+  if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) { event->wait(); return; }
+  if(game_type==NUVIE_GAME_U6) event->u6_prompt_flush(); // [U6 orig] plan 126: 0x14611, after 0x2AB7A
+  map_window->update();
+  //map_window->drawMap();
+  converse->continue_script();
+  //scroll->updateScroll();
+  effect_manager->update_effects();
+  if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->fn_project("frame"); // plan 109i-42 §258: the walk's view, between commands
+
+  gui->Display();
+  if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->panel_frame(); // [U6 orig] plan 113q: the right panel's pixels (not in a command's own frames)
+  if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->load_keys_end(); // plan 114a-3
+  if(cursor) cursor->display();
+
+  screen->preformUpdate();
+  sound_manager->update();
+  event->wait();
+}
+
 void Game::play()
 {
   pause_flags = game_type==NUVIE_GAME_U6
@@ -807,34 +842,7 @@ void Game::play()
 
   for( ; game_play ; )
    {
-     if(cursor) cursor->clear(); // restore cursor area before GUI events
-
-     event->update();
-     if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) { event->wait(); continue; }
-     if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
-     {
-       palette->rotatePalette();
-       if(game_type != NUVIE_GAME_U6 || !U6ObjListBridge::get()->tiles_before_idle())
-         tile_manager->update();
-       actor_manager->twitchActors();
-     }
-     actor_manager->moveActors(); // update/move actors for this turn
-     if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) { event->wait(); continue; }
-     map_window->update();
-     //map_window->drawMap();
-     converse->continue_script();
-     //scroll->updateScroll();
-     effect_manager->update_effects();
-     if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->fn_project("frame"); // plan 109i-42 §258: the walk's view, between commands
-
-     gui->Display();
-     if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->panel_frame(); // [U6 orig] plan 113q: the right panel's pixels (not in a command's own frames)
-     if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->load_keys_end(); // plan 114a-3
-     if(cursor) cursor->display();
-
-     screen->preformUpdate();
-     sound_manager->update();
-     event->wait();
+     play_frame();
    }
   return;
 }

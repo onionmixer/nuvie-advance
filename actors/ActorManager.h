@@ -108,6 +108,7 @@ class ActorManager
  void twitchActors();
  void moveActors();
  void startActors();
+ bool turn_pending() { return update && !wait_for_player; } // plan 126
  void updateSchedules(bool teleport = false);
  void u6_schedule_refresh_pos(); // plan 109 S6f-3
  void u6_schedule_takeover();

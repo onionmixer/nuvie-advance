@@ -1239,8 +1239,7 @@ bool ObjManager::obj_is_damaging(Obj *obj, Actor *actor)
 			scroll->display_string("\n\nNot possible\n");
 			if(!Game::get_game()->get_script()->call_actor_tile_dmg(actor, tile->tile_num)) return true;
 			actor->display_condition(); // indicate that object hurt the player
-			scroll->display_string("\n");
-			scroll->display_prompt();
+			scroll->command_prompt();
 		}
 		 return true;
 	}

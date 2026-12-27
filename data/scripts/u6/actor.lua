@@ -306,6 +306,14 @@ local u6_orig_dir = {[DIR_NORTH]=0, [DIR_NORTHEAST]=1, [DIR_EAST]=2, [DIR_SOUTHE
 local u6_nuvie_dir = {[0]=DIR_NORTH, [1]=DIR_NORTHEAST, [2]=DIR_EAST, [3]=DIR_SOUTHEAST,
                       [4]=DIR_SOUTH, [5]=DIR_SOUTHWEST, [6]=DIR_WEST, [7]=DIR_NORTHWEST}
 
+-- [U6 orig] plan 126: 0x28F67 - the square the actor stands on (terrain and every record over it) and 5
+function subtract_map_movement_pts(actor)
+   subtract_movement_pts(actor, Actor.u6_walk_cost(actor))
+end
+
+-- [U6 orig] ds:17B2 - a party member may step onto another member's square; 0 only inside 0x29317
+unk_30A72 = 1
+
 function actor_move(actor, direction, flag)
    ----dgb("actor_move("..actor.name..", "..direction_string(direction)..", "..flag..") actor("..actor.x..","..actor.y..")\n");
    local x,y,z = actor.x, actor.y, actor.z
@@ -323,7 +331,17 @@ function actor_move(actor, direction, flag)
    -- [U6 orig] facing 0x263D4 (Actor.u6_face, plan 102a; a failed step does not turn). A silver serpent's relocation
    -- [U6 orig] (0x1B26F) tests the old head frame; the facing has no serpent branch (nuvie still turns it afterwards).
    local serpent = actor.obj_n == 0x19d
+   -- [U6 orig] plan 126: 0x2905A - the cost comes first, a refused step costs it too
+   subtract_map_movement_pts(actor)
+   -- [U6 orig] plan 126: 0x2908E..0x290C5 - in combat mode a member steps no further than 8 squares from the centre
+   if actor.in_party == true and party_is_in_combat_mode() then
+      local cx, cy = u6_view_centre()
+      if math.abs(cx - x) > 8 or math.abs(cy - y) > 8 then return 0 end
+   end
    local did_move = Actor.move(actor, x, y, z)
+   if not did_move and not actor.relocation_refused and unk_30A72 ~= 0 and actor.in_party == true and Actor.u6_step_probe(actor, x, y, z, true) then
+      did_move = Actor.u6_step_over(actor, x, y, z)
+   end
    -- [U6 orig] 0x29046 does not look at the relocation result once can_move_to has passed: a refused serpent
    -- [U6 orig] step still counts as a step (direction recorded, frame turned, 1 returned).
    -- [U6 orig] plan 109 §409: the same for a cut actor record without a list predecessor (0x1B26F fails, 0x290F6 untested)
@@ -334,7 +352,6 @@ function actor_move(actor, direction, flag)
       if u6_orig_dir[direction] ~= nil then actor.move_dir = u6_orig_dir[direction] end -- [U6 orig] 0x29046:27-29 records the step direction
       if not serpent and u6_orig_dir[direction] ~= nil then Actor.u6_face(actor, u6_orig_dir[direction], true) end
       if did_move and actor.obj_n == 0x177 then slime_update_frames() end
-      subtract_map_movement_pts(actor)
       ----dgb("actor_move() did move actor("..actor.x..","..actor.y..")\n");
    end
    
@@ -364,6 +381,10 @@ function actor_move_diagonal(actor, x_direction, y_direction)
    end
 
    ----dgb("actor_move_diagonal("..actor.name..", "..direction_string(direction)..")\n");
+   -- [U6 orig] plan 126: 0x29211 - the cost first; then one of the two squares beside the diagonal must let the actor in (ds:17B2 = 1)
+   subtract_map_movement_pts(actor)
+   if not Actor.u6_step_probe(actor, x, actor.y, z, true) and not Actor.u6_step_probe(actor, actor.x, y, z, true) then unk_30A72 = 0 return 0 end
+   unk_30A72 = 0
    -- [U6 orig] 0x291E0 turns only after a step, to (d1 + d2) >> 1 / 7 (plan 102a; nuvie turned to y_direction first)
    local did_move = Actor.move(actor, x, y, z)
    -- [U6 orig] plan 109 §409: 0x291E0 does not test 0x1B26F's return either (0x292D9) - a cut actor record without a list
@@ -375,7 +396,6 @@ function actor_move_diagonal(actor, x_direction, y_direction)
       if u6_orig_dir[direction] ~= nil then actor.move_dir = u6_orig_dir[direction] end -- [U6 orig] 0x291E0:38-40 records the step direction
       if u6_orig_dir[direction] ~= nil then Actor.u6_face(actor, u6_orig_dir[direction], true) end
       if actor.obj_n == 0x177 then slime_update_frames() end
-      subtract_map_movement_pts(actor)
 
       --dgb("set dir = "..direction_string(direction).." y_dir ="..direction_string(y_direction).." ")
    end
@@ -1170,14 +1190,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 					if defender.obj_n == 412 and defender.actor_num == 0 then --handle ship destruction
 						Actor.unlink_surrounding_objs(defender, true) --unlink ship front/back and make objects temporary.
 						defender.base_obj_n = 0x19f --raft
-						--try to toss raft out from center of the ship.
-						if actor_move(defender, DIR_NORTH, 1) == 0 then
-							if actor_move(defender, DIR_SOUTH, 1) == 0 then
-								if actor_move(defender, DIR_EAST, 1) == 0 then
-									actor_move(defender, DIR_WEST, 1)
-								end
-							end
-						end
+						-- [U6 orig] plan 126: 0x2C2E5 changes the record where it is, no step (nuvie tossed the raft to a side)
 						defender.hp = 10
 						--defender.mpts = 1
 						party_move(defender.x, defender.y, defender.z)
@@ -1622,6 +1635,8 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
       attacker.frame_n = (frame_n - (frame_n % 4)) + 2
    end
 
+   -- [U6 orig] plan 126: 0x2D2F8 - 0x12CB6: a screen still owed is shown before the shot or the blow (its idle pass draws numbers)
+   if u6_effects_flush(true) == false then return false end
    
    local is_range_weapon = false
 

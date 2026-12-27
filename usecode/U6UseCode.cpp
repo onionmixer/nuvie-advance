@@ -1447,8 +1447,7 @@ bool U6UseCode::use_rune(Obj *obj, UseCodeEvent ev)
     }
     if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST RUNE terminal-message=%d\n",result);
     scroll->display_string(result == U6Rune::WRONG ? "\nWrong mantra!\n" : result == U6Rune::DONE ? "\nDone\n" : "\nNo effect\n");
-    scroll->display_string("\n"); // [U6 orig] plan 123: the prompt's own line break (0x14618)
-    scroll->display_prompt();
+    scroll->command_prompt(); // [U6 orig] plan 123: the prompt's own line break (0x14618)
  }
  return true;
 }
@@ -2212,7 +2211,7 @@ void U6UseCode::u6_fountain_decline()
 {
     scroll->display_string("\n");
     game->get_view_manager()->u6_redraw_1df45();
-    scroll->display_prompt();
+    scroll->command_prompt();
 }
 
 /* USE: Magic fountain. Make a wish!
@@ -2249,9 +2248,8 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
             }
             else // [U6 orig] 0x34637 and the Use tail at 0x35F2C: finish the decline with a second LF and the prompt.
             {
-                scroll->display_string("\n");
                 game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3452B's tail (04C0 0x92) -> 0x1DF45
-                scroll->display_prompt();
+                scroll->command_prompt();
             }
         }
         else // answered with wish
@@ -2286,8 +2284,7 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
                 }
             }
             game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3452B's tail
-            scroll->display_string("\n"); // (plan 123: the prompt's own line break)
-            scroll->display_prompt();
+            scroll->command_prompt(); // (plan 123: the prompt's own line break)
             return(true);
         }
     }
@@ -2405,8 +2402,8 @@ void U6UseCode::u6_ball_read(Obj *obj)
 void U6UseCode::u6_ball_refused()
 {
 	scroll->u6_line_rewind();
-	scroll->display_string("0   \n\n");
-	scroll->display_prompt();
+	scroll->display_string("0   \n");
+	scroll->command_prompt();
 }
 
 /* USE: Crystal ball
@@ -2431,8 +2428,7 @@ bool U6UseCode::use_crystal_ball(Obj *obj, UseCodeEvent ev)
     			scroll->display_string("\n");
     			if(game->get_script()->call_actor_wound_msg(actor))
     			{
-    				scroll->display_string("\n"); // (plan 123: the prompt's own line break)
-    				scroll->display_prompt();
+    				scroll->command_prompt(); // (plan 123: the prompt's own line break)
     			}
     		}
     		return false;
@@ -2489,8 +2485,7 @@ bool U6UseCode::use_crystal_ball(Obj *obj, UseCodeEvent ev)
 			game->get_sound_manager()->u6_sound_off = false;
 			scroll->display_string("\nDone\n");
 			WizardEyeEffect::u6_panel_after();
-			scroll->display_string("\n");
-			scroll->display_prompt();
+			scroll->command_prompt();
 		}
 
     }
@@ -4839,8 +4834,8 @@ bool U6UseCode::enter_dungeon(Obj *obj, UseCodeEvent ev)
             scroll->display_string("Shamino says, \"This is the ");
             scroll->display_string(prefix);
             scroll->display_string(dungeon_name);
-            scroll->display_string(".\"\n\n");
-            scroll->display_prompt();
+            scroll->display_string(".\"\n");
+            scroll->command_prompt();
         }
         MapCoord entrance(x, y, z);
         // going down
@@ -4890,8 +4885,8 @@ bool U6UseCode::enter_moongate(Obj *obj, UseCodeEvent ev)
 
     if(!player->in_party_mode())
     {
-        scroll->display_string("\nYou must be in party mode to enter.\n\n");
-        scroll->display_prompt();
+        scroll->display_string("\nYou must be in party mode to enter.\n");
+        scroll->command_prompt();
         return(true);
     }
 
@@ -5011,8 +5006,7 @@ bool U6UseCode::use_cannon(Obj *obj, UseCodeEvent ev)
     {
         if(*items.msg_ref == MESG_EFFECT_COMPLETE)
         {
-            scroll->display_string("\n");
-            scroll->display_prompt();
+            scroll->command_prompt();
         }
         return(true);
     }
@@ -5366,8 +5360,7 @@ bool U6UseCode::use_peer_gem(Obj *obj, UseCodeEvent ev)
     {
         u6_consume(obj, U6ObjListBridge::CONSUME_GEM);   // [U6 orig] 0x3282F: - 1 when more than one, else deleted (plan 110a)
         game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3282F then 04C0 0x92 -> 0x1DF45
-        scroll->display_string("\n");
-        scroll->display_prompt();
+        scroll->command_prompt();
         return true;
     }
 

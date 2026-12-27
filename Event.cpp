@@ -262,6 +262,40 @@ bool Event::u6_idle_input_poll()
  * frame, while a command can be read - MOVE_MODE / EQUIP_MODE, the user not paused (a flight / conversation), no
  * effect, rest or model operation running. The model's 033A (its writers test the synced status view) and nuvie's
  * own (ViewManager::u6_033a_if_shown, the shadow stopped) are consumed here */
+/* [U6 orig] plan 126: the command loop is at its read (0x13C87 / 0x13C98): no command, talk, line input, wait or effect is on */
+bool Event::u6_command_read_ready() {
+  if (!game_type_u6() || (mode != MOVE_MODE && mode != EQUIP_MODE) || game->user_paused() || game->get_converse()->running()
+      || scroll->is_talking() || scroll->is_input_open() || scroll->get_page_break())
+    return false;
+  if (u6_use_spent || (view_manager->get_portrait_view() && view_manager->get_portrait_view()->get_waiting())) // (u6_use_spent: plan 118, the Use's end is to come)
+    return false;
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  return !b->effect_busy() && !b->effects_frame_refused() && !b->rest_owner && !b->in_operation();
+}
+
+/* [U6 orig] plan 126: 0x14611 - ds:033B's prompt when the others' turns are over (usually printed by actor_update_all's end already) */
+void Event::u6_prompt_flush() {
+  if (scroll->u6_prompt_due && u6_command_read_ready() && !game->get_actor_manager()->turn_pending())
+    scroll->u6_prompt_show();
+}
+
+/* plan 126: a command's end: the keys that came with it wait for the next read, after the turns and the prompt (0x39C2C: the last one) */
+bool Event::u6_prompt_hold() {
+  return (scroll->u6_prompt_due || game->get_actor_manager()->turn_pending()) && u6_command_read_ready()
+         && !game->get_gui()->get_locked_widget(); // (a menu's own keys)
+}
+
+/* [U6 orig] plan 126: 0x145FD - the others' turns come when the command is over (a talk, a flight, a Use's end) */
+bool Event::u6_turn_wait() {
+  return scroll->u6_prompt_due && !u6_command_read_ready();
+}
+
+/* plan 126: a press of the button that came with the command's last key: the next command's, after the turns and the prompt */
+bool Event::u6_press_waits() {
+  SDL_Event e;
+  return u6_prompt_hold() && SDL_PeepEvents(&e, 1, SDL_PEEKEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) == 1 && e.type == SDL_MOUSEBUTTONDOWN;
+}
+
 void Event::u6_command_checkpoint() {
   if (!game_type_u6() || (mode != MOVE_MODE && mode != EQUIP_MODE) || game->user_paused())
     return;
@@ -277,7 +311,7 @@ void Event::u6_command_checkpoint() {
   view_manager->u6_panel_refresh();
   // [U6 orig] W6-1b-6b-1: the loop's next read takes the latch's 0x8E - in no table: "what?" (13C64.c 45-51); kept while the
   // scroll owns the input (no command read there yet)
-  if (u6_latch_pending && !scroll->is_input_open() && mode != KEYINPUT_MODE) {
+  if (u6_latch_pending && !scroll->is_input_open() && mode != KEYINPUT_MODE && !u6_prompt_hold()) { // (plan 126: after the turns and the prompt)
     u6_latch_pending = false;
     u6_raw_code(0x8E);
   }
@@ -534,7 +568,7 @@ bool Event::u6_keep_key(const SDL_Event *e) {
   const bool down = e->type == SDL_KEYDOWN;
   if (down && !u6_bios_key(e->key.keysym.sym))
     return false;
-  if (!u6_walk_polled() && !U6ObjListBridge::get()->view_owner) // (plan 124: the telescope 0x35127 reads nothing after its direction)
+  if (!u6_walk_polled() && !U6ObjListBridge::get()->view_owner && !u6_prompt_hold()) // (plan 124: the telescope 0x35127 reads nothing after its direction)
     return false;
   std::vector<SDL_Event> key(1, *e);
   if (down) {
@@ -565,7 +599,7 @@ bool Event::u6_keep_key(const SDL_Event *e) {
 /* PB-4b-5c-5b-5: the first read without the walk's code - the kept key acts as a key pressed now, before the events after the one that
  * ended the walk. drained: SDL's queue is empty - a button SDL has up but the snapshot down was released without an event */
 void Event::u6_kept_give(bool drained) {
-  if ((u6_kept.empty() && u6_kept_alt.empty()) || U6ObjListBridge::get()->view_owner)
+  if ((u6_kept.empty() && u6_kept_alt.empty()) || U6ObjListBridge::get()->view_owner || u6_prompt_hold())
     return;
   if (drained && !u6_buttons_held())
     view_manager->u6_mouse_btn = 0;
@@ -589,11 +623,12 @@ bool Event::update() {
   if(game->get_game_type()==NUVIE_GAME_U6) {
     u6_use_tail(false); // plan 118: a Use whose text, shot or script has ended since
     if(U6ObjListBridge::get()->effects_frame_refused()) return false;
+    u6_prompt_flush();
   }
   if(!u6_idle_input_poll()) return false; // refused prefix: leave native input queued for the next frame
   // polled
   SDL_Event event;
-  while (game_type_u6() ? (u6_kept_give(false), SDL_PollEvent(&event)) : SDL_PollEvent(&event)) {
+  while (game_type_u6() ? (u6_kept_give(false), !u6_press_waits() && SDL_PollEvent(&event)) : SDL_PollEvent(&event)) {
     idle = false;
     if (game_type_u6() && u6_keep_key(&event)) // (PB-4b-5c-5b-5)
       continue;
@@ -1693,16 +1728,14 @@ bool Event::talk(Obj *obj) {
       endAction();
       bool status = game->get_script()->call_talk_to_obj(obj);
       if (status == false) {
-        scroll->display_string("\n");
-        scroll->display_prompt();
+        scroll->command_prompt();
       }
       return status;
     }
   }
   scroll->display_string("nothing!\n");
   endAction();
-  scroll->display_string("\n");
-  scroll->display_prompt();
+  scroll->command_prompt();
   return (false);
 }
 
@@ -2009,8 +2042,7 @@ bool Event::perform_get(Obj *obj, Obj *container_obj, Actor *actor) {
     // perform GET usecode (can't add to container)
     if (usecode->has_getcode(obj) && (usecode->get_obj(obj, actor) == false)) {
       game->get_script()->call_actor_subtract_movement_points(actor, 3);
-      scroll->display_string("\n");
-      scroll->display_prompt();
+      scroll->command_prompt();
       map_window->updateBlacking();
       return (false); // ???
     }
@@ -2018,8 +2050,8 @@ bool Event::perform_get(Obj *obj, Obj *container_obj, Actor *actor) {
     got_object = game->get_script()->call_actor_get_obj(actor, obj, container_obj);
   }
 
-  scroll->display_string("\n\n");
-  scroll->display_prompt();
+  scroll->display_string("\n");
+  scroll->command_prompt();
   map_window->updateBlacking();
   return (got_object);
 }
@@ -2939,8 +2971,8 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
     return (false);
 
   if (!push_actor && !push_obj) {
-    scroll->display_string("what?\n\n");
-    scroll->display_prompt();
+    scroll->display_string("what?\n");
+    scroll->command_prompt();
     endAction();
     return (false);
   }
@@ -2948,8 +2980,8 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
   bool u6_map_move = (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL);
   if (push_actor && !u6_map_move) {
     if (!push_actor->can_be_moved() || push_actor->get_tile_type() != ACTOR_ST) {
-      scroll->display_string("Not possible\n\n");
-      scroll->display_prompt();
+      scroll->display_string("Not possible\n");
+      scroll->command_prompt();
       endAction();
       return false;
     }
@@ -4471,8 +4503,7 @@ void Event::u6_city_alarm() {
 
 /* [U6 orig] plan 124: 0x1462B - every prompt is "\n%s:\n%>" (ds:048A), with its own line break */
 void Event::u6_prompt() {
-  scroll->display_string("\n");
-  scroll->display_prompt();
+  scroll->command_prompt(); // (plan 126: once the others' turns are over)
 }
 
 /* [U6 orig] cmd_get 0x30F85 for the square `coord' (plan 28 15). Returns whether something was taken. */
@@ -7431,8 +7462,7 @@ void Event::u6_raw_code(uint16 c) {
   }
   if (c == 0xAA) {
     if (game->is_armageddon()) { // [U6 orig] 0x1430E: ds:033D set - no text, 0x145DD (the prompt, plan 113a)
-      scroll->display_string("\n");
-      scroll->display_prompt();
+      scroll->command_prompt();
       return;
     }
     u6_key_question(0xAA);
@@ -7538,8 +7568,7 @@ void Event::alt_code_input(const char *in) {
         close_gumps();
         game->get_save_manager()->u6_restore();
       }
-      scroll->display_string("\n");
-      scroll->display_prompt();
+      scroll->command_prompt();
       break;
     }
     case 0xAA: { // [U6 orig] plan 109 §513 W6-1a: 0x1430E's answer
@@ -7547,8 +7576,7 @@ void Event::alt_code_input(const char *in) {
       u6_question_end(yes);
       if (yes)
         game->get_save_manager()->quiet_save(0); // (0x14EDF prints nothing)
-      scroll->display_string("\n"); // (plan 113a: 0x14627's "\n%s:\n%>")
-      scroll->display_prompt();
+      scroll->command_prompt(); // (plan 113a: 0x14627's "\n%s:\n%>")
       break;
     }
     case 300: // show NPC portrait (FIXME: should be show portrait number)
@@ -7569,16 +7597,14 @@ void Event::alt_code_input(const char *in) {
     case 400: // talk to NPC (FIXME: get portrait and inventory too)
       a_num = (uint8) strtol(in, NULL, 10);
       if (a_num == 0 || !game->get_converse()->start(a_num)) {
-        scroll->display_string("\n");
-        scroll->display_prompt();
+        scroll->command_prompt();
       }
       active_alt_code = 0;
       break;
 
 /*        case 214:
             alt_code_teleport(in); //teleport player & party to location string
-            scroll->display_string("\n");
-            scroll->display_prompt();
+            scroll->command_prompt();
             active_alt_code = 0;
             break;
 */
@@ -7601,8 +7627,7 @@ void Event::alt_code_input(const char *in) {
         get_scroll_input(NULL, true, false, false);
       } else {
         alt_code_teleport(teleport_string.c_str());
-        scroll->display_string("\n");
-        scroll->display_prompt();
+        scroll->command_prompt();
         teleport_string = "";
         alt_code_input_num = 0;
         active_alt_code = 0;
@@ -7613,8 +7638,7 @@ void Event::alt_code_input(const char *in) {
       if (strtol(in, NULL, 10) != 0)
         alt_code_teleport_menu((uint32) strtol(in, NULL, 10));
       if (strtol(in, NULL, 10) == 0 || alt_code_input_num > 2) {
-        scroll->display_string("\n");
-        scroll->display_prompt();
+        scroll->command_prompt();
         alt_code_input_num = 0;
         active_alt_code = 0;
       }
@@ -7816,15 +7840,13 @@ void Event::alt_code(const char *cs) {
         U6ObjListBridge::get()->sched_f17a1 = 0;
       }
       scroll->display_string(clock->get_time_string());
-      scroll->display_string("\n");
-      scroll->display_prompt();
+      scroll->command_prompt();
       game->time_changed();
       active_alt_code = 0;
       break;
 
     case 216:scroll->display_string(clock->get_time_string());
-      scroll->display_string("\n");
-      scroll->display_prompt();
+      scroll->command_prompt();
       active_alt_code = 0;
       break;
     case 222: {
@@ -8589,17 +8611,17 @@ void Event::solo_mode(uint32 party_member) {
   // [U6 orig] the solo key (0x13C64, plan 109i-42 ds2CC4): an unfit member (status & 0x16, corpser flag, charmed)
   // "fails to respond" first, then aboard "Not while aboard ship!" (0x315), then "Not in combat mode!" (0x435)
   if (u6 && Party::u6_unfit(actor))
-    scroll->display_fmt_string("%s fails to respond.\n\n", actor->get_name());
+    scroll->display_fmt_string("%s fails to respond.\n", actor->get_name());
   else if (u6 && player->u6_aboard()) // [U6 orig] 0x13F8F: ds:2C54 == ds:8E50 (plan 109i-42 §210)
-    scroll->display_string("Not while aboard ship!\n\n");
+    scroll->display_string("Not while aboard ship!\n");
   else if (player->get_party()->is_in_combat_mode())
-    scroll->display_string("Not in combat mode!\n\n");
+    scroll->display_string("Not in combat mode!\n");
   else if (u6 || player->set_solo_mode(actor)) {
     if (u6)
       player->get_party()->u6_solo_mode(party_member); // ds:2CC4 restore / snapshot, WT 1 -> 0, selection, WT 2
     if (u6 && view_manager->get_current_view() != (View *)view_manager->get_party_view())
       view_manager->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: 0x14066-0x1406E - 033A = 1 unless the party list (0x91)
-    scroll->display_string("Solo mode\n\n");
+    scroll->display_string("Solo mode\n");
     if (u6) u6_erase_any(); // [U6 orig] plan 109 S14b-4: 0x1408B - before the panel shows the new member (033A redraw later)
     if (u6) u6_focus_clear(); // [U6 orig] plan 109 S14d: 0x14090 - 0492 0 after the solo command
     player->set_mapwindow_centered(true);
@@ -8615,7 +8637,7 @@ void Event::solo_mode(uint32 party_member) {
     else if (view_manager->get_current_view() == view_manager->get_actor_view())
       view_manager->get_actor_view()->set_party_member(party_member);
   }
-  scroll->display_prompt();
+  scroll->command_prompt();
 }
 
 /* Switch to party mode. */
@@ -8642,8 +8664,7 @@ bool Event::party_mode() {
     if (!u6)
       return false;
     scroll->display_string("Not while aboard ship!\n"); // [U6 orig] 0x13E84 -> 0x141B8 (plan 109i-41a-2)
-    scroll->display_string("\n");
-    scroll->display_prompt();
+    scroll->command_prompt();
     return false;
   }
 
@@ -8679,8 +8700,7 @@ bool Event::party_mode() {
     }
   } else
     scroll->display_string("Not everyone is here.\n");
-  scroll->display_string("\n");
-  scroll->display_prompt();
+  scroll->command_prompt();
   return success;
 }
 
@@ -8693,17 +8713,17 @@ bool Event::toggle_combat() {
   // [U6 orig] 0x14178: "Not in solo mode!\n" (ds:2CC3 >= 0); in combat "Break off combat!\n" with no aboard test;
   // aboard "Not while aboard ship!\n" (the one aboard text) only when beginning; then the prompt 0x145DD (plan 45)
   if (!player->in_party_mode()) {
-    scroll->display_string(u6 ? "Not in solo mode!\n\n" : "Not in solo mode.\n\n");
-    scroll->display_prompt();
+    scroll->display_string(u6 ? "Not in solo mode!\n" : "Not in solo mode.\n");
+    scroll->command_prompt();
   } else if ((u6 ? player->u6_aboard() : party->is_in_vehicle()) && !(u6 && party->is_in_combat_mode())) { // 0x141AF (§210)
     if (u6) {
-      scroll->display_string("Not while aboard ship!\n\n");
-      scroll->display_prompt();
+      scroll->display_string("Not while aboard ship!\n");
+      scroll->command_prompt();
     } else
       display_not_aboard_vehicle();
   } else if (in_control_cheat) {
-    scroll->display_string("\nNot while using control cheat!\n\n");
-    scroll->display_prompt();
+    scroll->display_string("\nNot while using control cheat!\n");
+    scroll->command_prompt();
   } else if(u6 && !combat_mode && party->is_in_combat_mode()) {
     // [U6 orig] 'Break off combat' 0x141A7 runs the party-mode reset 0x2B1AC, which keeps the selected member
     // (ds:2C54) and the centre; the command's end 0x145FD runs actor_update_all, whose fix-up 0x2A8DA (0x2AB83)
@@ -8716,19 +8736,20 @@ bool Event::toggle_combat() {
 
   if (party->is_in_combat_mode() == combat_mode) {
     if (combat_mode)
-      scroll->display_string("Begin combat!\n\n");
+      scroll->display_string("Begin combat!\n");
     else {
-      scroll->display_string("Break off combat!\n\n");
+      scroll->display_string("Break off combat!\n");
       if(u6)
         {
          // [U6 orig] 0x145FD: actor_update_all (its fix-up first) before the prompt (plan 109i-41a-1b-2)
-         game->get_actor_manager()->startActors();
+         scroll->command_prompt();
+         game->get_actor_manager()->startActors(); // (the new window style too)
          return true;
         }
       player->set_actor(party->get_leader_actor()); // return control to leader
       player->set_mapwindow_centered(true); // center mapwindow
     }
-    scroll->display_prompt();
+    scroll->command_prompt();
 
     return true;
   }
@@ -10834,7 +10855,7 @@ bool Event::newAction(EventMode new_mode) {
       if (!magic->start_new_spell()) {
         u6_cmd_complete(); // [U6 orig] plan 109 S14b-3: 0x25CEF returns to 0x1424E -> 0x142CA -> 0x16125(0)
         mode = MOVE_MODE;
-        scroll->display_prompt();
+        scroll->command_prompt();
       } else {
         key_redirect((CallBack *) magic, NULL);
         if (u6_cast_icon && u6_cast_0492 == 1 && u6_cell_known && u6_cursor_active())
@@ -11007,8 +11028,7 @@ void Event::endAction(bool prompt) {
   u6_spell_dir_retained = false;
   u6_rest_gather_owner = NULL;
   if (prompt) {
-    scroll->display_string("\n");
-    scroll->display_prompt();
+    scroll->command_prompt();
   }
 
   if (mode == PUSH_MODE) {

@@ -634,8 +634,8 @@ void ActionU6SoundToggle(int const *params)
 	if(audio && U6ObjListBridge::get()->active())
 		U6ObjListBridge::get()->music_select();
 	MsgScroll *scroll = GAME->get_scroll();
-	scroll->display_string(audio ? "Sound on\n\n" : "Sound off\n\n");
-	scroll->display_prompt();
+	scroll->display_string(audio ? "Sound on\n" : "Sound off\n");
+	scroll->command_prompt();
 }
 
 /* [U6 orig] Ctrl-V 0x144BC-0x144CB: "Version 4.5". */
@@ -644,8 +644,8 @@ void ActionU6Version(int const *params)
 	if(!u6_at_command_prompt())
 		return;
 	MsgScroll *scroll = GAME->get_scroll();
-	scroll->display_string("Version 4.5\n\n");
-	scroll->display_prompt();
+	scroll->display_string("Version 4.5\n");
+	scroll->command_prompt();
 }
 
 /* [U6 orig] plan 113a: Ctrl-E / Ctrl-Q / Alt-X 0x1412A, Ctrl-S 0x1430E, Ctrl-R 0x14358 - Y / N in the message window. */
@@ -682,8 +682,8 @@ void ActionU6Help(int const *params)
 	MsgScroll *scroll = GAME->get_scroll();
 	const bool on = !scroll->get_keyword_highlight();
 	scroll->set_keyword_highlight(on);
-	scroll->display_string(on ? "Help on!\n\n" : "Help off!\n\n");
-	scroll->display_prompt();
+	scroll->display_string(on ? "Help on!\n" : "Help off!\n");
+	scroll->command_prompt();
 }
 
 /* [U6 orig] Alt-P 0x144B4 -> 0x11426: the VGA palette written again, no text; the loop's prompt. */
@@ -692,8 +692,7 @@ void ActionU6Palette(int const *params)
 	if(!u6_at_command_prompt())
 		return;
 	GAME->get_gui()->force_full_redraw();
-	GAME->get_scroll()->display_string("\n");
-	GAME->get_scroll()->display_prompt();
+	GAME->get_scroll()->command_prompt();
 }
 
 void ActionToggleOriginalStyleCommandBar(int const *params)

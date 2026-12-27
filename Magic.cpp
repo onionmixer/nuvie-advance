@@ -237,10 +237,10 @@ bool Magic::start_new_spell()
   // [U6 orig] readied." ds:1701), then the no-magic timer (objlist 0x1C10, timer 13: "No magic at this
   // [U6 orig] time!" ds:166B), then the spell table ("No spells in the spellbook!" ds:1683).
   if (spellbook_obj == NULL)
-    event->scroll->display_string("\nNo spellbook is readied.\n\n");
+    event->scroll->display_string("\nNo spellbook is readied.\n");
   else if (Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) > 0 && !Game::get_game()->has_unlimited_casting())
   {
-	  event->scroll->display_string("No magic at this time!\n\n");
+	  event->scroll->display_string("No magic at this time!\n");
   }
   else
   {
@@ -250,7 +250,7 @@ bool Magic::start_new_spell()
     uint16 bits[8];
     if(u6 && !u6_spell_bits(spellbook_obj, spellbook2_obj, bits, true) && !Game::get_game()->has_unlimited_casting())
     {
-      event->scroll->display_string("No spells in the spellbook!\n\n");
+      event->scroll->display_string("No spells in the spellbook!\n");
       state=MAGIC_STATE_READY;
       return false;
     }

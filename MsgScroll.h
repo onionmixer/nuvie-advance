@@ -120,6 +120,8 @@ protected:
  uint32 u6_word;       // plan 125: columns of the unbroken word at the end of the text, not flushed yet (0x1753A's buffer from the last break on)
  bool u6_wait_due;     // plan 125: the full line's advance is a page's last - the wait comes with the next character
  bool u6_wait_defer;
+ MsgLine *u6_held_line; // plan 126: at an automatic page's wait: the line it was made for - not on the window before the key (0x1753A)
+ uint8 u6_cursor_phase; // plan 126: ds:B64E
  bool just_displayed_prompt;
  virtual void process_page_break();
  std::list<MsgLine *> msg_buf;
@@ -145,6 +147,8 @@ protected:
  bool u6_break_explicit = false; // plan 109 §513 W6-1b-6b-4a: the page break is a '*' wait (not an automatic one)
 
  uint16 cursor_wait;
+ bool u6_window_style(); // plan 126: the original's text window (U6, original style)
+ uint32 u6_shown_lines(uint32 &from); // plan 126: the first line of msg_buf on the window -> the number of lines that may be shown
 
  uint16 scrollback_height;
  bool discard_whitespace;
@@ -208,7 +212,7 @@ private:
   config = NULL; game_type = 0; font = NULL; scroll_height = 0; scroll_width = 0;
   callback_target = NULL; callback_user_data = NULL; input_mode = false;
   permit_input = NULL; page_break = false; just_finished_page_break = false; u6_line_filled = 0;
-  u6_word = 0; u6_wait_due = false; u6_wait_defer = false; u6_input_filled = 0;
+  u6_word = 0; u6_wait_due = false; u6_wait_defer = false; u6_input_filled = 0; u6_held_line = NULL; u6_cursor_phase = 0;
   permit_inputescape = false; input_keyboard_only = false; input_max_length = 0; cursor_wait = 0; screen_x = 0; screen_y = 0;
   bg_color = 0; keyword_highlight = true; talking = false; show_cursor = false;
   autobreak = false; scroll_updated = false; cursor_char = 0; cursor_x = 0;
@@ -258,6 +262,10 @@ private:
 
  bool set_prompt(const char *new_prompt, Font *f=NULL);
  virtual void display_prompt();
+ // [U6 orig] plan 126: ds:033B - the main loop prints "\n%s:\n%>" once, after the others' turns (0x145FD 0x2AB7A, 0x14603 0x1312A, 0x14611)
+ bool u6_prompt_due = false;
+ void command_prompt(); // a command's end: U6 (original style) sets 033B, else the line break and the prompt at once
+ bool u6_prompt_show(); // 0x14618: true when printed (not in a talk, a line input or a page's wait: still due)
  virtual void display_converse_prompt();
 
  void set_keyword_highlight(bool state);

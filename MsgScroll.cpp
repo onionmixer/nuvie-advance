@@ -39,6 +39,7 @@
 #include "Event.h"
 #include "Converse.h"
 #include "Game.h"
+#include "ActorManager.h"
 #include "Effect.h"
 #include "Keys.h"
 #include "U6UseCode.h"
@@ -264,6 +265,7 @@ void MsgScroll::init(Configuration *cfg, Font *f)
 	u6_line_filled = 0;
 	u6_word = 0;
 	u6_wait_due = false;
+	u6_held_line = NULL;
 	u6_wait_defer = false;
 	u6_input_filled = 0;
 	using_target_cursor = false;
@@ -583,6 +585,9 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
         u6_wait_due = false;
         u6_talk_latch_take(); // (as in add_new_line)
         set_page_break();
+        if(msg_buf.size() > 1)
+          u6_held_line = *++msg_buf.rbegin(); // (the full line: the empty one after it is there already)
+        scroll_updated = true;
         return NULL;
        }
     }
@@ -829,6 +834,8 @@ bool MsgScroll::remove_char()
 
  if(msg_line->text.empty()) // remove empty line from scroll buffer
    {
+    if(msg_line == u6_held_line)
+      u6_held_line = NULL;
     msg_buf.pop_back();
     delete msg_line;
    }
@@ -862,6 +869,7 @@ void MsgScroll::clear_scroll()
 	u6_line_filled = 0;
 	u6_word = 0;
 	u6_wait_due = false;
+	u6_held_line = NULL;
   display_pos=0;
   scroll_updated = true;
 	add_new_line();
@@ -873,6 +881,8 @@ void MsgScroll::delete_front_line()
 	msg_buf.pop_front();
 	if(msg_line_front == u6_input_line)
 		u6_input_line = NULL;
+	if(msg_line_front == u6_held_line)
+		u6_held_line = NULL;
 	delete msg_line_front;
 }
 
@@ -893,16 +903,38 @@ std::string MsgScroll::u6_test_line(int back)
  return r;
 }
 
+bool MsgScroll::u6_window_style()
+{
+ return game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style();
+}
+
+/* [U6 orig] plan 126: 0x175ED-0x17653 - an automatic page's wait comes before the full line is drawn: until the key the window shows the lines
+ * before it and an empty row, the cursor (0x154AE) in the row's first cell */
+uint32 MsgScroll::u6_shown_lines(uint32 &from)
+{
+ from = display_pos;
+ if(!page_break || u6_break_explicit || u6_held_line == NULL || !u6_window_style())
+   return msg_buf.size();
+ uint32 k = 0;
+ for(std::list<MsgLine *>::iterator l = msg_buf.begin(); l != msg_buf.end() && *l != u6_held_line; l++) k++;
+ const uint32 top = k + 1 > scroll_height ? k + 1 - scroll_height : 0;
+ if(from > top)
+   from = top;
+ return k;
+}
+
 int MsgScroll::u6_cell_char(uint16 col, uint16 row)
 {
+ uint32 from;
+ if(u6_shown_lines(from) <= from + row) return 0;
  std::list<MsgLine *>::iterator l = msg_buf.begin();
- for(uint32 i = 0; i < (uint32)display_pos + row && l != msg_buf.end(); i++) l++;
+ for(uint32 i = 0; i < from + row && l != msg_buf.end(); i++) l++;
  if(l == msg_buf.end()) return 0;
  uint32 at = 0;
  for(std::list<MsgText *>::iterator t = (*l)->text.begin(); t != (*l)->text.end(); t++)
    {
-    if(col < at + (*t)->s.length()) return (uint8)(*t)->s[col - at];
-    at += (*t)->s.length();
+    for(size_t k = 0; k < (*t)->s.length(); k++)
+      if(!((*t)->zero_width_at && (*t)->s[k] == '@') && at++ == col) return (uint8)(*t)->s[k];
    }
  return 0;
 }
@@ -911,6 +943,7 @@ MsgLine *MsgScroll::add_new_line()
 {
  u6_lines++;
  MsgLine *msg_line = new MsgLine();
+ MsgLine *last_line = msg_buf.empty() ? NULL : msg_buf.back();
  msg_buf.push_back(msg_line);
  line_count++;
 
@@ -927,6 +960,7 @@ MsgLine *MsgScroll::add_new_line()
      // ESC / 0x8F - a latch's 0x8E is read and refused there: the latch used, the break stays
      u6_talk_latch_take();
      set_page_break();
+     u6_held_line = last_line; // [U6 orig] plan 126: 0x175ED..0x17653 - the wait comes before this line is drawn
  }
 
  return msg_line;
@@ -953,7 +987,31 @@ void MsgScroll::display_prompt()
 
    clear_page_break();
    just_displayed_prompt = true;
+   u6_prompt_due = false;
   }
+}
+
+void MsgScroll::command_prompt()
+{
+ if(u6_window_style())
+   {
+    u6_prompt_due = true;
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    if(am) am->startActors(); // 0x145FD: 0x2AB7A after every command (Event::u6_turn_wait: once it is over)
+    return;
+   }
+ display_string("\n");
+ display_prompt();
+}
+
+bool MsgScroll::u6_prompt_show()
+{
+ if(!u6_prompt_due || talking || input_mode || page_break)
+   return false;
+ u6_prompt_due = false;
+ display_string("\n");
+ display_prompt();
+ return true;
 }
 
 void MsgScroll::display_converse_prompt()
@@ -1117,6 +1175,8 @@ bool MsgScroll::u6_talk_latch_take()
 void MsgScroll::process_page_break()
 {
     page_break = false;
+    u6_held_line = NULL;
+    scroll_updated = true; // (plan 126: the held line)
     just_finished_page_break = true;
     if(!input_mode)
         Game::get_game()->get_gui()->unlock_input();
@@ -1479,11 +1539,14 @@ void MsgScroll::Display(bool full_redraw)
   {
    screen->fill(bg_color,area.x, area.y, area.w, area.h); //clear whole scroll
 
+   uint32 from;
+   const uint32 lines = u6_shown_lines(from);
+   const bool held = lines < msg_buf.size();
    iter=msg_buf.begin();
-   for(i=0;i < display_pos; i++)
+   for(i=0;i < from; i++)
 	  iter++;
 
-   for(i=0;i< scroll_height && iter != msg_buf.end();i++,iter++)
+   for(i=0;i< scroll_height && iter != msg_buf.end() && from + i < lines;i++,iter++)
      {
 	  msg_line = *iter;
 	  drawLine(screen, msg_line, i);
@@ -1493,7 +1556,12 @@ void MsgScroll::Display(bool full_redraw)
    screen->update(area.x,area.y, area.w, area.h);
 
    cursor_y = i-1;
-   if(msg_line)
+   if(held)
+    {
+     cursor_y = i < scroll_height ? i : scroll_height - 1;
+     cursor_x = 0;
+    }
+   else if(msg_line)
     {
      cursor_x = msg_line->total_length;
      if(cursor_x == scroll_width) // don't draw the cursor outside the scroll (SB-X)
@@ -1556,6 +1624,14 @@ void MsgScroll::drawCursor(uint16 x, uint16 y)
     screen->update(x, y, 8, 8);
     return;
  }
+ if(u6_window_style())
+    {
+     // [U6 orig] plan 126: 0x1552A-0x1553D - each pass without a key (0x12C6C, a tick) the next of four: 1 .. 4 at a page's or a '*' wait
+     // (04D4 = 1: an arrow, blank, the arrow twice), else 5 .. 8
+     font->drawChar(screen, (u6_cursor_phase++ & 3) + (page_break ? 1 : 5), x, y, cursor_color);
+     screen->update(x, y, 8, 8);
+     return;
+    }
  if(page_break)
     {
      if(cursor_wait <= 2) // flash arrow
@@ -1579,6 +1655,7 @@ void MsgScroll::set_page_break()
 {
  line_count = 1;
  page_break = true;
+ u6_held_line = NULL;
  u6_break_explicit = false; // (a '*' wait sets it after)
 
  if(!input_mode)
@@ -1669,6 +1746,8 @@ bool MsgScroll::u6_erase_to(const U6Mark &mark)
    return false;
  while(msg_buf.back() != mark.line)
    {
+    if(msg_buf.back() == u6_held_line)
+      u6_held_line = NULL;
     delete msg_buf.back();
     msg_buf.pop_back();
    }
@@ -1713,6 +1792,8 @@ bool MsgScroll::input_buf_remove_char()
        // [U6 orig] plan 123: 0x15592(8) - one cell back, over a row's start to the last cell of the row before (the empty line a full one adds)
        if(msg_buf.back() != u6_input_line && msg_buf.back()->length() == 0)
          {
+          if(msg_buf.back() == u6_held_line)
+            u6_held_line = NULL;
           delete msg_buf.back();
           msg_buf.pop_back();
          }

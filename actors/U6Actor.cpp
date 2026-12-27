@@ -1515,6 +1515,30 @@ bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uin
  return res.result != 0;
 }
 
+/* [U6 orig] plan 126: 0x28F67 - 5 and the impedance (tile flags >> 4, unless the tile blocks) of the terrain and of every record
+ * over the actor's square, his own and the wide ones of the squares beside it included */
+int U6Actor::u6_walk_cost()
+{
+ NuvieU6Tiles tiles;
+ U6CanMoveTo::Query q;
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ uint16 level = bridge->movement_level(this, z);
+ if(!u6_fill_query(q, x, y, level, NULL, NULL, true)) return 5;
+ if(bridge->active())
+   {
+    std::vector<U6CanMoveTo::Item> items;
+    if(bridge->model_items(items, x, y, level, true)) q.items = items;
+   }
+ uint8_t f = tiles.flags1(q.map_tile);
+ int cost = 5 + ((f & 2) ? 0 : f >> 4);
+ for(size_t i = 0; i < q.items.size(); i++)
+   {
+    f = tiles.flags1(tiles.obj_tile(q.items[i].obj_n, q.items[i].frame_n));
+    if(!(f & 2)) cost += f >> 4;
+   }
+ return cost;
+}
+
 /* [U6 orig] can_move_to 0x25D7F (pathfinder/U6CanMoveTo.h, docs/plan/26): the map tile, then every record
  * on the destination in the original list order - actors first (approximation: the original puts the
  * record moved last first, and an actor standing there has usually just moved), then the objects from

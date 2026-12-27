@@ -3749,6 +3749,14 @@ static int nscript_display_prompt(lua_State *L)
 {
    MsgScroll *scroll = Game::get_game()->get_scroll();
 
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->is_orig_style())
+   {
+      // [U6 orig] plan 126: 0x14611 - ds:033B (a command's end, a text of the turns)
+      if(scroll->can_display_prompt())
+         scroll->u6_prompt_due = true;
+      scroll->u6_prompt_show();
+      return 0;
+   }
    if(!scroll->can_display_prompt())
       return 0;
 
@@ -6574,6 +6582,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"alcohol")) { g->get_player()->add_alcohol((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113s S3c-4b (test only)
     else if(!strcmp(op,"type")) { const char *t=luaL_checkstring(L,2); for(; *t; t++) if(*t=='\b') g->get_scroll()->input_buf_remove_char(); else g->get_scroll()->input_buf_add_char(*t); return 0; } // (test only)
     else if(!strcmp(op,"prompt")) { MsgScroll *ms=g->get_scroll(); ms->display_string("\n"); ms->display_prompt(); return 0; } // plan 113s S3c-4b (test only)
+    else if(!strcmp(op,"prompt-show")) { lua_pushboolean(L,g->get_scroll()->u6_prompt_show()); return 1; } // plan 126 (test only): the prompt a harness without the main loop still owes
+    else if(!strcmp(op,"window-text")) { std::string r; for(int y=0; y<10; y++) for(int x=0; x<17; x++) { char h[4]; snprintf(h,sizeof(h),"%02X",g->get_scroll()->u6_cell_char(x,y)&0xFF); r+=h; } lua_pushstring(L,r.c_str()); return 1; } // plan 126 (test only)
     else if(!strcmp(op,"bag-text")) { g->get_scroll()->display_string(b->ds_text(0x2002,"\n\nCan't move to another person's bag.\n")); return 0; } // plan 113s S3c-6 (test only): Event.cpp prints it so
     else if(!strcmp(op,"spell-describe")) { g->get_magic()->show_spell_description((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113s S3c-6 (test only)
     else if(!strcmp(op,"text-line")) { lua_pushstring(L,g->get_scroll()->u6_test_line((int)luaL_checkinteger(L,2)).c_str()); return 1; } // plan 113s S3c-4 (test only, read-only)
@@ -7072,6 +7082,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(parts) *parts=saved; // no GUI callback runs in the pure idle phase, including its refusal
     }
     else if(!strcmp(op,"native-step")) g->update_once(false);
+    else if(!strcmp(op,"play-frame")) { g->play_frame(); Event *e=g->get_event(); lua_pushboolean(L,!g->get_scroll()->u6_prompt_due && !g->get_actor_manager()->turn_pending() && e->u6_command_read_ready()); return 1; } // plan 126 (test only): one pass of the main loop -> at the next command's read
     else if(!strcmp(op,"hour-reference")) g->get_tile_manager()->update_timed_tiles(g->get_clock()->get_hour());
     else if(!strcmp(op,"index")) g->get_tile_manager()->set_tile_index(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
     else if(!strcmp(op,"tiles"))

@@ -2694,7 +2694,7 @@ void ViewManager::u6_ptext_glyph()
  if(((ev && ev->u6_cast_reading()) || u6_ptext_input) && u6_ptext.col < 18)
    {
     const SDL_Rect a = u6_panel_area();
-    if(u6_ptext_wait >= MSGSCROLL_CURSOR_DELAY) { u6_ptext_phase = (u6_ptext_phase + 1) & 3; u6_ptext_wait = 0; } else u6_ptext_wait++;
+    u6_ptext_phase = (u6_ptext_phase + 1) & 3; // (plan 126: one a pass)
     uint16 x = a.x + u6_ptext.col * 8, y = a.y + u6_ptext.row * 8;
     s->fill(Game::get_game()->get_palette()->get_bg_color(), x, y, 8, 8);
     f->drawChar(s, (uint8)(5 + (u6_ptext_phase & 3)), x, y, 0x48);

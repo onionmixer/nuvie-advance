@@ -166,6 +166,9 @@ static int nscript_actor_inv_has_obj_n(lua_State *L);
 static int nscript_actor_inv_get_obj_n(lua_State *L);
 static int nscript_actor_inv_get_obj_total_qty(lua_State *L);
 static int nscript_actor_move(lua_State *L);
+static int nscript_actor_u6_walk_cost(lua_State *L);
+static int nscript_actor_u6_step_probe(lua_State *L);
+static int nscript_actor_u6_step_over(lua_State *L);
 static int nscript_actor_u6_schedule_move(lua_State *L);
 static int nscript_actor_walk_path(lua_State *L);
 static int nscript_actor_is_at_scheduled_location(lua_State *L);
@@ -193,6 +196,9 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "get_range", nscript_actor_get_range },
    { "resurrect", nscript_actor_resurrect },
    { "move", nscript_actor_move },
+   { "u6_walk_cost", nscript_actor_u6_walk_cost },
+   { "u6_step_probe", nscript_actor_u6_step_probe },
+   { "u6_step_over", nscript_actor_u6_step_over },
    { "u6_schedule_move", nscript_actor_u6_schedule_move },
    { "walk_path", nscript_actor_walk_path },
    { "get", nscript_get_actor_from_num },
@@ -1369,6 +1375,40 @@ static int nscript_actor_u6_schedule_move(lua_State *L)
    U6StepDamageOff no_step_damage;
    // forced as Actor::updateSchedule's teleport: 0x1B26F places the actor whatever the square holds
    lua_pushboolean(L, (int)actor->move(x, y, z, ACTOR_FORCE_MOVE));
+   return 1;
+}
+
+/* [U6 orig] plan 126: 0x28F67's cost of the square the actor stands on */
+static int nscript_actor_u6_walk_cost(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL)
+      return 0;
+   lua_pushinteger(L, ((U6Actor *)actor)->u6_walk_cost());
+   return 1;
+}
+
+/* Actor.u6_step_probe(actor, x, y, z, swap): [U6 orig] 0x25D7F alone, nothing moves (ds:17B4 = 1, ds:17B2 = swap) */
+static int nscript_actor_u6_step_probe(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   uint16 x, y;
+   uint8 z;
+   if(actor == NULL || nscript_get_location_from_args(L, &x, &y, &z, 2) == false)
+      return 0;
+   lua_pushboolean(L, (int)actor->check_move(x, y, z, lua_toboolean(L, 5) ? ACTOR_IGNORE_PARTY_MEMBERS : 0));
+   return 1;
+}
+
+/* Actor.u6_step_over(actor, x, y, z): a step u6_step_probe has let through onto a square where a member stands (ds:17B2) */
+static int nscript_actor_u6_step_over(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   uint16 x, y;
+   uint8 z;
+   if(actor == NULL || nscript_get_location_from_args(L, &x, &y, &z, 2) == false)
+      return 0;
+   lua_pushboolean(L, (int)actor->move(x, y, z, ACTOR_IGNORE_OTHERS));
    return 1;
 }
 

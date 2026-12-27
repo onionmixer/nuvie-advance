@@ -687,8 +687,8 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     			uint8 dir = get_reverse_direction(Game::get_game()->get_weather()->get_wind_dir());
     			if(dir == NUVIE_DIR_NONE)
     			{
-    				Game::get_game()->get_scroll()->display_string("Thou canst not move without wind!\n\n");
-    				Game::get_game()->get_scroll()->display_prompt();
+    				Game::get_game()->get_scroll()->display_string("Thou canst not move without wind!\n");
+    				Game::get_game()->get_scroll()->command_prompt();
     				actor->set_moves_left(0);
     				rel_x = 0;
     				rel_y = 0;
@@ -1794,8 +1794,7 @@ void Player::update_player(Actor *next_player)
         return;
     if(game_type == NUVIE_GAME_U6 && scroll->is_talking())
         return; // [U6 orig] plan 125: 0x13AE6 only sets ds:033B - a talk goes on (the inn's night, 0x1890C), its end brings the prompt
-    scroll->display_string("\n");
-    scroll->display_prompt();
+    scroll->command_prompt();
 }
 
 /* Rest and repair ship. */

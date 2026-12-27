@@ -162,6 +162,7 @@ class Game
  void init_cursor();
  void init_game_style();
  void play();
+ void play_frame();
  void update_once(bool process_gui_input);
 
  void update_once_display();
