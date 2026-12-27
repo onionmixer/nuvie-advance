@@ -1422,24 +1422,11 @@ void TimedRest::u6_end()
                 break;
             if(actor == lookout)
                 continue;
-            // [U6 orig] 0x3A0E7: a signed difference (more points than the maximum: a negative one, drawn as it is)
-            const int max_hp = actor->get_maxhp();
-            int hp_diff = max_hp - actor->get_hp();
-            if(hp_diff != 0)
+            if(static_cast<U6Actor *>(actor)->u6_rest_heal())   // [U6 orig] 0x3A0E7
             {
-                if(hp_diff == 1)
-                    hp_diff = 2;
-                const int half = hp_diff / 2, lo = half < 0 ? half : 0, hi = half < 0 ? 0 : half;
-                const int drawn = lo + U6ObjListBridge::code_rand() % (hi - lo + 1), new_hp = actor->get_hp() + drawn + half;
-                if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST RHEAL %d %d %d\n", lo, hi, drawn);
-                actor->set_hp((uint8)(new_hp < max_hp ? new_hp : max_hp));
                 u6_rest_say(party->u6_slot_name(s));
                 u6_rest_say(" has healed.\n");
             }
-            // [U6 orig] 0x2B549: by the word as it is now (a roster pulled past the 21st slot writes over words) - not nuvie's base type
-            const int wa = 0x3548 + 2 * actor->get_actor_num();
-            const uint16 t = b->active() ? (b->ds_get(wa) | b->ds_get(wa + 1) << 8) & 0x3FF : actor->get_base_obj_n(); const uint8 intl = actor->get_intelligence();
-            actor->set_magic((uint8)(t == 0x19A ? intl * 2 : t == 0x17A ? intl : t == 0x179 || t == 0x182 ? intl / 2 : 0));
         }
         clock->set_rest_counter(12);
     }

@@ -1537,10 +1537,18 @@ bool Event::perform_talk(Actor *actor, const char *label) {
   // own; u6_talk_seance skips nuvie's name prints. u6_talk_redirect: the shrine / statue speaker (0x20B25-0x20B59: E796 = the
   // quality actor) - 0x20B8C skips the refusals for a speaker other than the record selected
   const bool nm = !u6_talk_seance && !label;
+  // [U6 orig] plan 125: 0x1EC73-0x1EC98 - a party record or one not met 0x1D15C's name (the roster's), else 0x1ED50's: the script's,
+  // empty when there is no script
+  auto name = [&]() -> std::string {
+    if (actor->is_in_party() || !actor->is_met())
+      return actor_text_name(actor);
+    const char *n = game->get_converse()->npc_name(id);
+    return n ? n : "";
+  };
   const uint8 ebb4 = view_manager->u6_ebb4_get();
   if (actor->is_in_party() && (game->get_game_type() == NUVIE_GAME_U6 ? !u6_actor_available(actor, "talk") // [U6 orig] 0x1EE03 (§430)
                                                                       : !actor->is_onscreen())) {
-    if (nm) scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(name());
     scroll->display_string("\n");
     scroll->display_string("Not on screen.\n");
     return false;
@@ -1549,12 +1557,12 @@ bool Event::perform_talk(Actor *actor, const char *label) {
   if (!player->in_party_mode() && !pc->is_avatar()) //only the avatar can talk in solo mode
   {
     // always display look-string on failure
-    if (nm) scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(name());
     scroll->display_string("\n");
     scroll->display_string("Not in solo mode.\n");
   } else if ((id == 0 || id >= 0xE0) && !actor->is_alive() && ebb4) {
     // [U6 orig] plan 109 §513 2b C3b: 0x20B5C - the speaker 0 or >= 0xE0, dead (9FAB & 0x10), EBB4 set: ds:A38
-    if (nm) scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(name());
     scroll->display_string("\nYou hear a deep moan.\n");
   // [U6 orig] 0x20B97-0x20C12: A50 tests status, current worktype, then alignment.
   // Use the worktypes directly here. U6Actor::will_not_talk() also tests Armageddon (A51 below).
@@ -1565,14 +1573,14 @@ bool Event::perform_talk(Actor *actor, const char *label) {
       || actor->get_alignment() == ACTOR_ALIGNMENT_EVIL
       || actor->get_alignment() == ACTOR_ALIGNMENT_CHAOTIC)) {
     // always display name or look-string on failure
-    if (nm) scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(name());
     scroll->display_string("\n\nNo response\n");
   } else if (game->is_armageddon()) {
     // [U6 orig] plan 109 §513 2b C3b: 0x20C23 - ds:033D (Armageddon) set: ds:A51, the speaker redirected or not
-    if (nm) scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(name());
     scroll->display_string("\nNo response\n");
   } else if (game->get_game_type() == NUVIE_GAME_U6 && id == pc->get_actor_num()) { // [U6 orig] 0x20C39 (§430)
-    if (nm) scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(name());
     scroll->display_string("\n");
     scroll->display_string("Talking to yourself?\n");
   } else {
@@ -1600,7 +1608,7 @@ bool Event::perform_talk(Actor *actor, const char *label) {
     // [U6 orig] plan 109 §430: 0x1EBEC's name - a party record or one not met (ds:B2EB & 1) 0x1D15C's, else 0x1EDC6's
     // (a party record: its roster name either way); then 0x20AD3's "\nFunny, no response.\n" (ds:0A76)
     if (nm && game->get_game_type() == NUVIE_GAME_U6)
-      scroll->display_string((actor->is_in_party() || !actor->is_met()) ? actor_text_name(actor) : actor->get_name());
+      scroll->display_string(name());
     else if (nm)
       scroll->display_string(actor_manager->look_actor(actor));
     scroll->display_string("\n");
@@ -10001,6 +10009,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       lookAtCursor();
     }
   } else if (mode == TALK_MODE) {
+    int r = -1, dark = 0;
     // [U6 orig] plan 109i-42 §274: the Talk command 0x142A1 runs 1EBEC then 09A8 (0x142B4) whatever happened
     u6_talk_cmd = game_type_u6() && U6ObjListBridge::get()->active();
     if (input.type == EVENTINPUT_OBJECT)
@@ -10011,6 +10020,10 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
     // also aboard, where the member is hidden inside the vehicle - 0x1EBEC / 0x20AD3 talk to that record
     else if (game_type_u6() && input.type == EVENTINPUT_MAPCOORD && input.actor && !input.u6_map_pick)
       talk(input.actor);
+    // [U6 orig] plan 125: 0x1EBEC goes by the record alone (B6B3 0..0xFF) - an invisible one under the cursor answers too
+    else if (u6_talk_cmd && input.type == EVENTINPUT_MAPCOORD && input.u6_map_pick && input.loc
+             && u6_map_pick_query(input.loc->x, input.loc->y, input.loc->z, r, dark) && r >= 0 && r < 0x100)
+      talk(game->get_actor_manager()->get_actor((uint8) r));
     else
       talk_cursor();
     if (u6_talk_cmd && !game->get_converse()->running()) {

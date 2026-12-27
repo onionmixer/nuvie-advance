@@ -4204,6 +4204,36 @@ void U6UseCode::u6_consume(Obj *obj, int rule)
         destroy_obj(obj, 0);
 }
 
+/* [U6 orig] plan 125: the night at an inn 0x207C8-0x20831, all before the script's next text - every member on the screen (0x1EE03) is
+ * healed (0x3A0E7 without its text), 0x39231, with ds:17A1 = 1 0x13305(60) at least once and until the hour is 5, then 2A48 = 1,
+ * 0x18F86 and 0x12C6C. false: nothing was slept (the shadow list is off), nuvie's own effect does it */
+bool U6UseCode::u6_converse_sleep()
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(!b->active()) return false;
+    const unsigned gen = b->generation();
+    Party *p = game->get_party();
+    b->sync_payload();                                     // (0x2B549 reads the records' words)
+    for(int s = 0; s < p->get_party_size(); s++)
+    {
+        Actor *a = p->u6_slot_actor(s);
+        if(a && game->get_event()->u6_actor_available(a, "inn"))
+            static_cast<U6Actor *>(a)->u6_rest_heal();
+    }
+    if(!b->full_redraw() && (!b->active() || b->generation() != gen))
+        return b->generation() != gen;                     // (another world: its night is not this one's)
+    b->sched_f17a1 = 1;
+    bool ok;
+    do
+        ok = game->get_script()->call_advance_time(60) && b->active() && b->generation() == gen;
+    while(ok && game->get_clock()->get_hour() != 5);
+    b->sched_f17a1 = 0;
+    game->time_changed();
+    if(ok)
+        b->spell_effects(2, "inn");                        // 0x20821-0x2082C
+    return true;
+}
+
 /* [U6 orig] the conversation opcode 0x9C HORSE (0x208A1, plan 109i-21): 0x34AC1(a, ds:2C56, ds:2C58,
  * 0x19533(0x1AF, MF & 7) = MF & 7, 0) - the buyer is relocated to the centre square (0x12F9B with its own word, the
  * bridge's mounting branch), becomes a horse with rider facing as before and gets a new back behind it; 0x1838C on the

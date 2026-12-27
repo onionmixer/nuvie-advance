@@ -103,7 +103,7 @@ bool FontManager::initU6()
 
  // english font
  font = new U6Font();
- font->init(font_data,128,0);
+ font->init(font_data, u6_ch.get_size() >= 256 * 8 ? 256 : 128, 0); // [U6 orig] plan 125: any byte is a character of u6.ch (0xF3 after three names)
  fonts.push_back(font);
  num_fonts++;
 

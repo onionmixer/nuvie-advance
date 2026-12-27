@@ -223,6 +223,72 @@ bool ConverseInterpret::u6_look_begin(uint32 e)
     return true;
 }
 
+/* [U6 orig] plan 125: the Avatar dies in the inn's night (0x207C8): 0x1890C's end chooses a song (0x377C8), and 0x3773A unpacks it into ds:4D50
+ * from its start - over the script of the talk, which goes on reading there. The bytes met so in the inns' talks are done as 0x208F5 /
+ * 0x201EB / 0x20DB4 do them. True: a byte was done. */
+bool ConverseInterpret::u6_overwritten()
+{
+    if(Game::get_game()->get_game_type() != NUVIE_GAME_U6 || stopped)
+        return false;
+    if(u6_over_end)
+    {
+        stop();
+        return true;
+    }
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    ConvScript *cs = converse->script;
+    if(!b || !b->active() || !b->b4d50_song_end)
+        return false;
+    if(u6_over_loads != b->b4d50_song_loads)
+    {
+        u6_over_loads = b->b4d50_song_loads;
+        u6_over = b->b4d50_song_end;
+        for(uint32 k = 0; k < u6_over; k++)
+            converse->u6_script_put(k, b->buf4d50()[k]);
+    }
+    if(cs->pos() >= u6_over)
+        return false;
+    const uint32 at = cs->pos();
+    const converse_value c = cs->peek();
+    const bool text = c == 0x0A || (c >= 0x20 && c < 0x80), unknown = (c >= 0x80 && c < 0x9C) || (c >= 0xE0 && c < 0xEE);
+    if(!text && getenv("U6_CONVERSE_TRACE"))
+        fprintf(stderr, "U6CONV %04x: %x\n", (unsigned)at, (unsigned)c);
+    if((top_frame() && !top_frame()->run) || !(text || unknown || (c > 0 && c < 0x20) || c == U6OP_BYE || c == U6OP_IF))
+    {
+        fprintf(stderr, "U6OBJLIST stop: converse 0x%02x at %u of a script overwritten by a song\n", (unsigned)c, (unsigned)at);
+        stop();
+    }
+    else if(text)
+    {
+        std::string s;
+        for(; cs->pos() < u6_over && !cs->overflow() && (cs->peek() == 0x0A || (cs->peek() >= 0x20 && cs->peek() < 0x80)); cs->skip())
+            s += (char)cs->peek();
+        converse->print(get_formatted_text(s.c_str(), false).c_str(), true);
+    }
+    else if(unknown)
+    {
+        converse->print("Unknown command.\n");                   // ds:09DB
+        cs->skip();
+    }
+    else if(c == U6OP_BYE)
+        stop();
+    else if(c == U6OP_IF)
+    {
+        converse->print("Error occured.\n");                     // ds:09C7, then 0x1F1BE returns on a broken stack
+        U6ObjListBridge::u6_hang("a song's bytes as a talk", "0x20143");
+    }
+    else
+    {
+        // 0x209A7 puts the byte back: a keyword's answer (0x20A64) leaves it to the outer 0x208F5, that one to the main loop
+        const bool answer = Game::get_game()->get_view_manager()->u6_e79c_get() && !u6_ee_ran;
+        for(int k = answer ? 2 : 1; k > 0; k--)
+            converse->print("\nTry to print out a control char\n"); // ds:09ED
+        converse->print("\nLogical error occured.");             // ds:0AD2
+        u6_over_end = true;
+    }
+    return true;
+}
+
 void ConverseInterpret::step()
 {
     ConvScript *cs = converse->script;
@@ -231,6 +297,8 @@ void ConverseInterpret::step()
 
     while(!waiting() && !cs->overflow() && !converse->is_waiting_for_scroll())
     {
+        if(u6_overwritten())
+            continue;
 		if(u6_opening_pending && get_run())
 		{
 			// [U6 orig] 0x208F5, 0x2096E-0x209A7: check only at the next statement fetch.
@@ -466,7 +534,7 @@ void ConverseInterpret::do_text()
 
 /* Print script text, resolving special symbols as they are encountered.
  */
-string ConverseInterpret::get_formatted_text(const char *c_str)
+string ConverseInterpret::get_formatted_text(const char *c_str, bool fm_towns)
 {
     unsigned int i = 0;
     char symbol[3] = { '\0', '\0', '\0' },
@@ -517,10 +585,16 @@ string ConverseInterpret::get_formatted_text(const char *c_str)
                    i += 2;
                    break;
 
-         case '{' : i++; break; //FIXME what does this FM-Towns command do?
+         case '{' : if(!fm_towns) output.push_back('{');
+                    i++; break; //FIXME what does this FM-Towns command do?
 
          case '~' :
-                   if(i+3 <= len)
+                   if(!fm_towns)
+                     {
+                      output.push_back('~');
+                      i++;
+                     }
+                   else if(i+3 <= len)
                      {
                       i++;
                       if(c_str[i] == 'P')
@@ -556,7 +630,7 @@ string ConverseInterpret::get_formatted_text(const char *c_str)
          default :
                    //skip fm-towns keyword commands when in original ui mode.
                    // They take the following form. '+actor_numberKeyword+' eg. '+3leave+'
-                   if(c_str[i] == '+' && !Game::get_game()->is_new_style())
+                   if(c_str[i] == '+' && fm_towns && !Game::get_game()->is_new_style())
                    {
                      if(i+3 <= len)
                        {
@@ -847,6 +921,9 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             // Note: It's usually unecessary to wait for the effect, as it
             // pauses input and the user can't continue the conversation until
             // the effect is complete.
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6
+               && static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_converse_sleep())
+                break;
             new SleepEffect(5); // sleep until sunrise
             break;
         case U6OP_HORSE: // 0x9c
@@ -1171,6 +1248,9 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
                 if(check_keywords(get_text(), u6in))
                 {
                     answer_mode = ANSWER_YES;
+                    u6_ee_ran = false;                     // (0x20A64: the answer runs)
+                    if(converse->uses_u6_original_scroll())
+                        converse->print("\n");             // [U6 orig] plan 125: 0x20A4F-0x20A54 - ds:0999 before the reply
                     if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
                         Game::get_game()->get_view_manager()->u6_e79c_set(1);
                 }
@@ -1183,6 +1263,14 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
                         "Converse: npc number in script (%d) does not"
                         " match actor number (%d)\n", v[0], converse->npc_num);
             converse->name = strdup(get_text().c_str()); // collected
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && converse->script)
+            {   // [U6 orig] plan 125: 0x20CDA-0x20D07 - $N is the script from byte 2 to the first 0xF1 (a 0xF3 before it is a character)
+                std::string raw;
+                for(uint32 k = 2; k < converse->script->get_buf_len() && converse->script->get_buffer()[k] != U6OP_SLOOK && converse->script->get_buffer()[k]; k++)
+                    raw += (char)converse->script->get_buffer()[k];
+                free(converse->name);
+                converse->name = strdup(raw.c_str());
+            }
             break;
         case U6OP_SLOOK: // 0xf1, description follows
             if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_view_manager()->u6_ebb4_get())
@@ -1640,7 +1728,19 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
         case U6OP_NPC: // 0xdd (val2=??)
             v[1] = pop_arg(i);
             v[0] = pop_arg(i); // 0+
-            cnpc = player->get_party()->get_actor(v[0]);
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !v[1] && (sint16)v[0] >= 0 && (sint16)v[0] < player->get_party()->get_party_size())
+            {   // [U6 orig] plan 125: 0x1F917 - second value 0: the n-th of the members that pass 0x1EE03 (0 when there are fewer)
+                sint16 n = (sint16)v[0];
+                for(int k = 0; k < player->get_party()->get_party_size(); k++)
+                {
+                    cnpc = player->get_party()->get_actor(k);
+                    if(cnpc && Game::get_game()->get_event()->u6_actor_available(cnpc, "roster") && n-- == 0)
+                        { out.val = cnpc->get_actor_num(); break; }
+                }
+                break;
+            }
+            // (0x1F941: 0 past the roster, whatever the second value)
+            cnpc = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && (sint16)v[0] >= player->get_party()->get_party_size() ? NULL : player->get_party()->get_actor(v[0]);
             out.val = cnpc ? cnpc->get_actor_num() : 0;
             break;
         case U6OP_EXP: // 0xe0
@@ -1787,8 +1887,48 @@ uint8 ConverseInterpret::npc_num(uint32 n)
 /* Returns true if the keywords list contains the input string, or contains an
  * asterisk (matching any input).
  */
+/* [U6 orig] plan 125: 0x1ECB6(len, input, key) - does a word of the input (0x3CDA8 at spaces, ds:098C) begin with the key's first len
+ * characters? No case; a '?' of the key fits any byte, the word's NUL too (then on into the next word). */
+static bool u6_word_match(const string &key, size_t len, const string &input)
+{
+    string buf = input.substr(0, input.find('\0'));
+    const size_t end = buf.length();
+    buf.append(len + 1, '\0');
+    for(size_t w = 0; w < end; )
+    {
+        if(buf[w] == ' ')
+        {
+            ++w;
+            continue;
+        }
+        size_t next = buf.find(' ', w), i = 0;
+        if(next == string::npos || next >= end)
+            next = end;
+        buf[next] = '\0';
+        while(i < len && (key[i] == '?' || tolower((unsigned char)key[i]) == tolower((unsigned char)buf[w + i])))
+            ++i;
+        if(i == len)
+            return true;
+        w = next + 1;
+    }
+    return false;
+}
+
 bool ConverseInterpret::check_keywords(string keystr, string instr)
 {
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+    {   // [U6 orig] plan 125: 0x209DA-0x20A3A
+        for(size_t p = 0; ; )
+        {
+            const size_t e = keystr.find(',', p);
+            const string key = keystr.substr(p, e == string::npos ? e : e - p);
+            if(u6_word_match(key, key.length(), instr) || key[0] == '*')
+                return true;
+            if(e == string::npos)
+                return false;
+            p = e + 1;
+        }
+    }
     const char *strt_s = NULL;
     char *tok_s = NULL, *cmp_s = NULL;
     if(keystr == "*")
@@ -2161,7 +2301,8 @@ DEBUG(1,LEVEL_DEBUGGING,"\nConverse: find_db_string(0x%04x, \"%s\")\n", loc, dst
                 // match keywords format: clamp item to 4 characters
                 if(item_str.size() > 4)
                     item_str.resize(4);
-                if(check_keywords(item_str, find_str))
+                // [U6 orig] plan 125: 0x1FFF7
+                if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? u6_word_match(item_str, item_str.length(), find_str) : check_keywords(item_str, find_str))
                     return(i);
             }
         }

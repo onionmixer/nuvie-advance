@@ -1052,6 +1052,31 @@ bool U6Actor::u6_sleep()
  return sleep_native_look(current,dismounted,dead);
 }
 
+/* [U6 orig] 0x3A0E7 without its text (plan 109i-43-4; plan 125: the camp and the inn): d = maximum - points, 1 -> 2; points += rand(0..d/2)
+ * + d/2 up to the maximum, 16-bit words (more points than the maximum: 0x3B8F9 divides without a sign); then always the magic by
+ * the record's word as it is now. The caller has called sync_payload */
+bool U6Actor::u6_rest_heal()
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    const int max_hp = get_maxhp();
+    int d = max_hp - get_hp();
+    if(d != 0)
+    {
+        if(d == 1)
+            d = 2;
+        const int half = d / 2;
+        const int r = U6ObjListBridge::code_rand(), n = (uint16)(half + 1), drawn = n ? r % n : 0;
+        if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST RHEAL %d %d %d\n", half < 0 ? half : 0, half < 0 ? 0 : half, drawn);
+        const sint16 sum = (sint16)(uint16)(get_hp() + drawn + half);
+        set_hp((uint8)(max_hp > sum ? sum : max_hp));
+    }
+    // 0x2B549: by the word as it is now (a roster pulled past the 21st slot writes over words) - not nuvie's base type
+    const int wa = 0x3548 + 2 * get_actor_num();
+    const uint16 t = b->active() ? (b->ds_get(wa) | b->ds_get(wa + 1) << 8) & 0x3FF : get_base_obj_n(); const uint8 intl = get_intelligence();
+    set_magic((uint8)(t == 0x19A ? intl * 2 : t == 0x17A ? intl : t == 0x179 || t == 0x182 ? intl / 2 : 0));
+    return d != 0;
+}
+
 /* [U6 orig] plan 109i-43-3: 0x3A690 0x2B5A4 for a non-guard - the sleeping look (U6Sleep::appearance, 17B0 = 1), a captured
  * dead member through the death look; the rest sets no asleep status and dismounted nobody (Party::can_rest) */
 bool U6Actor::u6_rest_look()

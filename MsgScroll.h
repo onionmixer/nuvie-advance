@@ -88,6 +88,7 @@ class MsgLine
 
  void append(MsgText *new_text);
  void remove_char();
+ void take_end(uint32 cols, std::list<MsgText *> &out); // plan 125: the last columns off the line, with their marks and colours
  uint32 length();
  MsgText *get_text_at_pos(uint16 pos, bool half_open = false);
  uint16 get_display_width();
@@ -115,7 +116,10 @@ protected:
 
  bool page_break;
  bool just_finished_page_break;
- uint8 u6_line_filled; // the last token filled its line exactly: the new line is already added ([U6 orig] it comes with the next character); 2: with the automatic wait
+ uint8 u6_line_filled; // the last token filled its line exactly: the new line is already added ([U6 orig] it comes with the next character)
+ uint32 u6_word;       // plan 125: columns of the unbroken word at the end of the text, not flushed yet (0x1753A's buffer from the last break on)
+ bool u6_wait_due;     // plan 125: the full line's advance is a page's last - the wait comes with the next character
+ bool u6_wait_defer;
  bool just_displayed_prompt;
  virtual void process_page_break();
  std::list<MsgLine *> msg_buf;
@@ -125,6 +129,7 @@ protected:
  bool input_escaped; // the last text input was ended with ESCAPE (U6 inventory Move: 0x1737A sets ds:04AD)
  MsgLine *u6_input_line; // plan 123: where the open (or last) line input began: the line, its length (only compared, never read)
  uint32 u6_input_col;
+ int u6_input_filled;
  bool u6_input_panel;
  void u6_line_mark();
  void u6_line_erase();
@@ -203,6 +208,7 @@ private:
   config = NULL; game_type = 0; font = NULL; scroll_height = 0; scroll_width = 0;
   callback_target = NULL; callback_user_data = NULL; input_mode = false;
   permit_input = NULL; page_break = false; just_finished_page_break = false; u6_line_filled = 0;
+  u6_word = 0; u6_wait_due = false; u6_wait_defer = false; u6_input_filled = 0;
   permit_inputescape = false; input_keyboard_only = false; input_max_length = 0; cursor_wait = 0; screen_x = 0; screen_y = 0;
   bg_color = 0; keyword_highlight = true; talking = false; show_cursor = false;
   autobreak = false; scroll_updated = false; cursor_char = 0; cursor_x = 0;

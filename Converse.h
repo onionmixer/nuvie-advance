@@ -61,6 +61,7 @@ typedef struct {
 } converse_typed_value;
 
 #define U6TALK_VAR_SEX       0x10 // sex of avatar: male=0 female=1
+#define U6TALK_VAR_HOUR      0x11 // hour of the day
 #define U6TALK_VAR_KARMA     0x14 // avatar's karma
 #define U6TALK_VAR_GARGF     0x15 // 1=player knows Gargish
 #define U6TALK_VAR_NPC_NAME  0x17

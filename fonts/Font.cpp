@@ -73,7 +73,7 @@ uint16 Font::drawString(Screen *screen, const char *str, uint16 string_len, uint
        highlight = true;
     else
       {
-       if(!isalpha(str[i]))
+       if(!isalpha((unsigned char)str[i]))
           highlight = false;
        font_len += drawChar(screen, get_char_num(str[i]), x + font_len, y,
                 highlight ? highlight_color : color);

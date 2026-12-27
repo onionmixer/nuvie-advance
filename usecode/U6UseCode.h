@@ -93,6 +93,7 @@ class U6UseCode: public UseCode, public CallBack
  bool u6_dismount_square(Actor *rider, uint8 level, uint16 *x, uint16 *y); // [U6 orig] 0x34C80's square (plan 108, no shadow)
  bool u6_use_key(Obj *k, Obj *t, Actor *who, int dx, int dy);             // [U6 orig] 0x3241E after the target (plan 109)
  bool u6_dismount(Actor *rider); // [U6 orig] 0x34C80, scalar preservation / explicit refusal (109i-3)
+ bool u6_converse_sleep(); // [U6 orig] the conversation opcode 0x9E: 0x207C8 (plan 125); false: nuvie's own SleepEffect
  bool u6_converse_horse(Actor *buyer); // [U6 orig] the conversation opcode 0x9C: 0x34AC1(p = 0) (plan 109i-21)
  bool u6_party_dismount();                      // [U6 orig] 0x183B2's rider loop (plan 107c)
  void u6_consume(Obj *obj, int rule);           // [U6 orig] plan 110a: count byte - 1 or 0x1AC65

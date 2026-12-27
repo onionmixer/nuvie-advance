@@ -1328,6 +1328,7 @@ public:
     void drv_stop(const char *why) { if(shadow) stop(why); }               // plan 115a
     void song_after();                                                     // plan 115a: what the player reads behind a song
     int song_after_of = 0, song_after_anim = 0;
+    uint32 b4d50_song_end = 0; unsigned b4d50_song_loads = 0;             // plan 125: how far songs have overwritten the last script / book read, and how often
     bool b4d50_book = false;                                               // plan 115a: the text being printed is a book's
     int song_loaded() const { return song28c0; }
     const std::vector<uint8> &buf4d50() const { return b4d50; }

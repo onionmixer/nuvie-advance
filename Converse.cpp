@@ -37,6 +37,7 @@
 #include "ConverseInterpret.h"
 #include "ConverseSpeech.h"
 #include "ConverseGump.h"
+#include "GameClock.h"
 #include "Converse.h"
 #include "U6ObjListBridge.h"
 #include "GUI.h"
@@ -318,8 +319,9 @@ void Converse::init_variables()
                 live++;
         set_var(U6TALK_VAR_PARTYLIVE, live - 1);
         set_var(U6TALK_VAR_PARTYALL, party->get_party_size() - 1);
+        set_var(U6TALK_VAR_HOUR, clock->get_hour());       // [U6 orig] plan 125: 0x1EB1B - variable 0x11 (ds:B703) = ds:2C4D
         if(getenv("U6_OBJLIST_TRACE"))
-            fprintf(stderr, "U6OBJLIST converse vars live %d all %d\n", live - 1, party->get_party_size() - 1);
+            fprintf(stderr, "U6OBJLIST converse vars live %d all %d quest %d\n", live - 1, party->get_party_size() - 1, player->get_quest_flag());
     }
     set_var(U6TALK_VAR_HP, player->get_actor()->get_hp());
     set_svar(U6TALK_VAR_NPC_NAME, npc_name(npc_num));

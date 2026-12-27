@@ -2277,6 +2277,7 @@ void U6ObjListBridge::bb_fill_rest(U6ObjList::Mem &x)
 void U6ObjListBridge::buf4d50_write(const uint8 *p, size_t n, bool raw_known)
 {
     for(size_t i = 0; i < n && i < b4d50.size(); i++) { b4d50[i] = p[i]; b4d50_known[i] = raw_known; }
+    b4d50_song_end = 0;
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST shared buffer: %d bytes loaded\n", (int)n);
 }
 
@@ -2488,7 +2489,10 @@ void U6ObjListBridge::song_request(int n)
     U6Lzw lz; uint32 len = 0;
     unsigned char *d = lz.decompress_buffer(&raw[0], (uint32)raw.size(), len);
     if(!d) { b4d50_known.assign(0x2800, 0); return; }
+    const uint32 over = std::max(b4d50_song_end, (uint32)std::min<size_t>(len, b4d50.size()));
     buf4d50_write(d, len);
+    b4d50_song_end = over;
+    b4d50_song_loads++;
     free(d);
     song28c0 = n;
     U6MusicDriver::stray().clear(n); song_after_of = 0;
@@ -24323,6 +24327,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     std::vector<uint8> sb;
     if(!bb_schedule(sb) || bb_sched.size() < 0x202) { stop("schedule: no schedule file"); return false; }
     sync_payload();
+    status_sync_gather();                                // plan 125: who woke since (0x136F4) may lie down again on the same square - ds:9FAB as it is now
     ActorManager *am = Game::get_game()->get_actor_manager();
     GameClock *clock = Game::get_game()->get_clock();
     // an entry read past the 0xBB8 buffer reads the far tables / heap after it - not modelled: refused

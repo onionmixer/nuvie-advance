@@ -227,7 +227,7 @@ protected:
     void exec();
     void do_ctrl();
     void do_text();
-    string get_formatted_text(const char *c_str);
+    string get_formatted_text(const char *c_str, bool fm_towns = true);
     converse_value pop_arg(stack<converse_typed_value> &vs);
     converse_typed_value pop_typed_arg(stack<converse_typed_value> &vs);
     virtual bool evop(stack<converse_typed_value> &i);
@@ -246,6 +246,10 @@ public:
     bool u6_loc(uint32 loc, uint32 add, uint32 width, uint32 &out, const char *what, bool data = true); // plan 109 §513 2b C3a: the ds:E7A1 base
     bool u6_scan_past(uint32 at, const char *what); // plan 109 §513 2b C3a: a moved table's scan reaching past the view
     bool u6_stop_now = false; // plan 109 §513 2b C3a: a named stop while the current statement was collected
+    bool u6_overwritten(); // plan 125: the script's bytes a song has replaced
+    uint32 u6_over = 0;
+    bool u6_over_end = false; // the talk ends when what it has printed is read
+    unsigned u6_over_loads = 0;
     bool u6_moved(); // plan 109 §513 2b C3a: U6 and ds:E7A1 != 0
     std::vector<uint8> u6_view; // plan 109 §513 2b C3a: far [4D50] as modelled - the script, then the mirror's known bytes (to 0x2800)
     converse_value get_db_integer(uint32 loc, uint32 i);

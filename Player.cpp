@@ -1792,6 +1792,8 @@ void Player::update_player(Actor *next_player)
 
     if(!scroll->can_display_prompt() && same_actor)
         return;
+    if(game_type == NUVIE_GAME_U6 && scroll->is_talking())
+        return; // [U6 orig] plan 125: 0x13AE6 only sets ds:033B - a talk goes on (the inn's night, 0x1890C), its end brings the prompt
     scroll->display_string("\n");
     scroll->display_prompt();
 }

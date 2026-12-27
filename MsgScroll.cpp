@@ -168,6 +168,34 @@ void MsgLine::remove_char()
  return;
 }
 
+void MsgLine::take_end(uint32 cols, std::list<MsgText *> &out)
+{
+ while(cols && !text.empty())
+   {
+    MsgText *t = text.back();
+    const uint32 len = t->length();
+    if(len <= cols)
+      {
+       text.pop_back();
+       out.push_front(t);
+       total_length -= len;
+       cols -= len;
+       continue;
+      }
+    size_t i = t->s.length();
+    for(uint32 k = 0; i > 0 && (k < cols || (t->zero_width_at && t->s[i - 1] == '@')); i--)
+      if(!t->zero_width_at || t->s[i - 1] != '@')
+        k++;
+    MsgText *end = new MsgText();
+    end->copy(t);
+    end->s.erase(0, i);
+    t->s.erase(i);
+    out.push_front(end);
+    total_length -= cols;
+    cols = 0;
+   }
+}
+
 uint32 MsgLine::length()
 {
  return total_length;
@@ -234,6 +262,10 @@ void MsgScroll::init(Configuration *cfg, Font *f)
 	autobreak = false;
 	just_finished_page_break = false;
 	u6_line_filled = 0;
+	u6_word = 0;
+	u6_wait_due = false;
+	u6_wait_defer = false;
+	u6_input_filled = 0;
 	using_target_cursor = false;
 	keyword_highlight = true; // [U6 orig] ds:04A1 starts 1 (plan 113a)
 
@@ -526,13 +558,33 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
   input = holding_buffer.front();
 
+  const bool u6_orig = game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style();
   if(input->font == NULL)
     {
-     line_count = 0;
-     u6_line_filled = 0;
+     // [U6 orig] plan 125: a read (0x163BF) sets the count back; the advance of a line full before it is still to come (made here already)
+     if(!u6_orig)
+       u6_line_filled = 0;
+     line_count = u6_line_filled ? 1 : 0;
+     u6_wait_due = false;
      holding_buffer.pop_front();
      delete input;
      return NULL;
+    }
+
+  // [U6 orig] plan 125: 0x175D6-0x17653 - a full line's advance is counted, and the page's wait made, as the next character comes: not for a
+  // '*' (its read sets the count back), nor for a font / case mark
+  if(u6_wait_due)
+    {
+     const char c = input->s[0];
+     if(!autobreak)
+       u6_wait_due = false;
+     else if(input->literal || !(c == '*' || c == '\t' || c == '`' || c == '<' || (c == '>' && !U6ObjListBridge::get()->code_gt_letter())))
+       {
+        u6_wait_due = false;
+        u6_talk_latch_take(); // (as in add_new_line)
+        set_page_break();
+        return NULL;
+       }
     }
 
   // plan 113s S3c-4: 0x17A62's altered table - '>' is a letter
@@ -541,6 +593,13 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
   if(i == -1)
     i = input->s.length();
+  // [U6 orig] plan 125: 0x176F7 - a line may break after a '-' too (a rune is 0xAD, 0x175B5)
+  if(u6_orig && !input->literal && !is_garg_font())
+    {
+     const size_t j = input->s.find('-');
+     if(j != std::string::npos && (int)j < i)
+       i = (int)j + 1;
+    }
 
   if(i > 0)
    {
@@ -604,6 +663,7 @@ bool MsgScroll::parse_token(MsgText *token)
     // [U6 orig] 0x1753A: a newline after a line just filled (a '*' between or not) is that line's one advance - already made here
     case '\n' :  if(!(u6_orig && u6_line_filled && msg_line && msg_line->total_length == 0))
                    add_new_line();
+                 u6_word = 0;
                  break;
 
     case '\t' :  set_autobreak(false);
@@ -622,7 +682,59 @@ bool MsgScroll::parse_token(MsgText *token)
                     }
                   // Note fall through. ;-) We fall through if we haven't already seen a '<' char
 
-    default   :  if(msg_line)
+    default   :
+    // [U6 orig] plan 125: 0x17698-0x17818 - the line is broken as a character comes with the line full: at the last space or behind the last
+    // '-' of what is not flushed yet, so a word printed in pieces moves whole; one that fills the row from its start is cut at the width
+    if(u6_orig && !plain && token->s[0] != ' ' && token->s[0] != '*' && msg_line)
+    {
+      if(capitalise_next_letter)
+      {
+        token->s[0] = toupper(token->s[0]);
+        capitalise_next_letter = false;
+      }
+      std::list<MsgText *> word;
+      MsgLine *from = msg_line;
+      if(u6_line_filled && msg_line->total_length == 0 && msg_buf.size() > 1)
+      {
+        std::list<MsgLine *>::iterator prev = msg_buf.end();
+        --prev; --prev;
+        from = *prev;
+      }
+      const bool full = from != msg_line;
+      if(full || !can_fit_token_on_msgline(msg_line, token))
+      {
+        const bool inside = u6_word < from->total_length;
+        if(inside)
+          from->take_end(u6_word, word);
+        else if(full)
+          u6_word = 0; // (cut at the width)
+        if(!full && inside)
+          msg_line = add_new_line();
+        for(; !word.empty(); word.pop_front())
+        {
+          msg_line->total_length += word.front()->length();
+          msg_line->text.push_back(word.front());
+        }
+        while(!can_fit_token_on_msgline(msg_line, token))
+        {
+          size_t k = 0;
+          for(uint32 room = scroll_width - msg_line->total_length; k < token->s.length(); k++)
+            if(!(token->zero_width_at && token->s[k] == '@') && room-- == 0)
+              break;
+          if(k)
+          {
+            MsgText part;
+            part.copy(token);
+            part.s.erase(k);
+            token->s.erase(0, k);
+            msg_line->append(&part);
+          }
+          msg_line = add_new_line();
+          u6_word = 0;
+        }
+      }
+    }
+    if(msg_line)
     {
       if(can_fit_token_on_msgline(msg_line, token) == false) // the token is to big for the current line
       {
@@ -638,6 +750,7 @@ bool MsgScroll::parse_token(MsgText *token)
       // discard whitespace at the start of a line.
       {
         u6_line_filled = 0; // ([U6 orig] the space took the full line's advance)
+        u6_word = 0;
         return true;
       }
     }
@@ -647,14 +760,16 @@ bool MsgScroll::parse_token(MsgText *token)
       // 0x2058D) is 0x1753A(-1), 04D4 = 1, one 0x17099 read whatever it returns - a latch left by 0xA9 returns 0x8E there:
       // the wait ends at once (the latch used)
       filled = u6_line_filled ? 1 : 0; // (-1 leaves the line full)
+      u6_word = 0;
       if(u6_talk_latch_take())
         ;
       // [U6 orig] plan 109 C55: 0x17A8D reads a key whatever came before, an automatic wait (0x1753A) too - but that one is not
-      // made for a line only just full (0x17608: -1), where nuvie has already added the next line and waited: that wait is the '*'
-      else if(just_finished_page_break == false || (u6_orig && u6_line_filled != 2)) //we don't want to add another break if we've only just completed an autobreak
+      // made for a line only just full (0x17608: -1): u6_wait_due, dropped here
+      else if(just_finished_page_break == false || u6_orig) //we don't want to add another break if we've only just completed an autobreak
       {
         set_page_break();
         u6_break_explicit = true;
+        u6_wait_due = false;
         if(u6_orig)
           line_count = u6_line_filled ? 1 : 0; // (0x163BF: the read sets B729 = 10, the automatic wait leaves 9)
       }
@@ -677,10 +792,15 @@ bool MsgScroll::parse_token(MsgText *token)
           && (talking || Game::get_game()->get_event()->get_mode() == INPUT_MODE
               || Game::get_game()->get_event()->get_mode() == KEYINPUT_MODE))
       {
-        const bool waiting = page_break; // (the token's own wrap waited)
+        u6_wait_defer = u6_orig;
         msg_line = add_new_line();
-        filled = (page_break && !waiting) ? 2 : 1;
+        u6_wait_defer = false;
+        filled = 1;
       }
+      if(u6_orig && !plain && token->s[0] != ' ' && !(token->s[token->s.length() - 1] == '-' && !is_garg_font()))
+        u6_word = u6_word + token->length();
+      else
+        u6_word = 0;
     }
     break;
    }
@@ -703,6 +823,7 @@ bool MsgScroll::remove_char()
  MsgLine *msg_line;
 
  u6_line_filled = 0;
+ u6_word = 0;
  msg_line = msg_buf.back(); // retrieve the last line from the scroll buffer.
  msg_line->remove_char();
 
@@ -739,6 +860,8 @@ void MsgScroll::clear_scroll()
 	u6_input_line = NULL;
 	line_count = 0;
 	u6_line_filled = 0;
+	u6_word = 0;
+	u6_wait_due = false;
   display_pos=0;
   scroll_updated = true;
 	add_new_line();
@@ -796,7 +919,9 @@ MsgLine *MsgScroll::add_new_line()
    delete_front_line();
  }
 
- if(autobreak && line_count > scroll_height - 1)
+ if(autobreak && line_count > scroll_height - 1 && u6_wait_defer)
+   u6_wait_due = true;
+ else if(autobreak && line_count > scroll_height - 1)
  {
      // [U6 orig] plan 109 §513 W6-1b-6b-4a: the automatic break's read (0x1753A, 1753A.c 46-49) takes only space / CR /
      // ESC / 0x8F - a latch's 0x8E is read and refused there: the latch used, the break stays
@@ -868,7 +993,16 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
 
  input_keyboard_only = false; // first: a callback below may open new input and set it again
  input_max_length = 0;
+ // (a key's own line, once it is echoed, is counted: 0x163BF was before it)
+ const bool u6_key_read = !state && input_mode && !u6_line_reader && game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style();
+ const uint16 u6_key_lines = line_count;
  input_mode = state;
+ // [U6 orig] plan 125: a line full before a read stays so through it (0x1753A(-1)): the next LF is that line's one advance. A typed line
+ // ends where 0x15592 left the cursor
+ const bool u6_orig = game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style();
+ if(!u6_orig || (!state && u6_line_reader && !input_escaped && input_buf.length()))
+   u6_line_filled = 0;
+ u6_word = 0;
  u6_line_reader = state && allowed == NULL; // [U6 orig] plan 109 §513 W6-1b-0
  u6_key_wait = false;
  clear_permitted_input();
@@ -878,9 +1012,10 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
    numbers_only = true;
 
  line_count = 0;
- u6_line_filled = 0;
 
  clear_page_break();
+ if(u6_key_read && !page_break)
+   line_count = u6_key_lines;
 
  if(input_mode == true)
  {
@@ -1505,6 +1640,7 @@ void MsgScroll::u6_line_mark()
  const U6Mark mark = u6_mark();
  u6_input_line = mark.line;
  u6_input_col = mark.col;
+ u6_input_filled = mark.filled;
 }
 
 MsgScroll::U6Mark MsgScroll::u6_mark()
@@ -1513,6 +1649,7 @@ MsgScroll::U6Mark MsgScroll::u6_mark()
  mark.line = msg_buf.empty() || !holding_buffer.empty() ? NULL : msg_buf.back();
  mark.col = mark.line ? mark.line->length() : 0;
  mark.filled = mark.line ? u6_line_filled : 0;
+ u6_word = 0; // (a read flushes, 0x163AC / 0x17391)
  return mark;
 }
 
@@ -1520,7 +1657,7 @@ MsgScroll::U6Mark MsgScroll::u6_mark()
  * keys: a full line adds an empty one for the cursor, and a space at a line's start is not drawn */
 void MsgScroll::u6_line_erase()
 {
- U6Mark mark; mark.line = u6_input_line; mark.col = u6_input_col; mark.filled = 0;
+ U6Mark mark; mark.line = u6_input_line; mark.col = u6_input_col; mark.filled = u6_input_filled;
  u6_erase_to(mark);
 }
 
@@ -1539,6 +1676,7 @@ bool MsgScroll::u6_erase_to(const U6Mark &mark)
    mark.line->remove_char();
  if(display_pos > 0 && msg_buf.size() < (uint32)display_pos + scroll_height)
    display_pos = msg_buf.size() > scroll_height ? msg_buf.size() - scroll_height : 0;
+ u6_word = 0;
  u6_line_filled = mark.filled; // (still the empty line after a full one)
  scroll_updated = true;
  return true;
