@@ -390,6 +390,7 @@ static int nscript_party_u6_party_mode(lua_State *L);
 static int nscript_party_u6_raise_selection(lua_State *L);
 static int nscript_party_u6_arrest_aboard(lua_State *L);
 static int nscript_u6_vehicle_untranslated(lua_State *L);
+static int nscript_u6_ship_break(lua_State *L); // plan 130
 static int nscript_party_u6_combat_entry(lua_State *L);
 static int nscript_party_u6_control_fixup(lua_State *L);
 static int nscript_party_move(lua_State *L);
@@ -1412,6 +1413,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "party_u6_arrest_aboard");
    lua_pushcfunction(L, nscript_u6_vehicle_untranslated);
    lua_setglobal(L, "u6_vehicle_untranslated");
+   lua_pushcfunction(L, nscript_u6_ship_break);
+   lua_setglobal(L, "u6_ship_break");
 
    lua_pushcfunction(L, nscript_party_u6_combat_entry);
    lua_setglobal(L, "party_u6_combat_entry");
@@ -7772,6 +7775,12 @@ static int nscript_party_u6_party_mode(lua_State *L)
 }
 
 // plan 109 §458: a vehicle path not translated yet (a typed stop with the shadow; nothing without it)
+static int nscript_u6_ship_break(lua_State *L)
+{
+   lua_pushboolean(L, U6ObjListBridge::get()->ship_break());
+   return 1;
+}
+
 static int nscript_u6_vehicle_untranslated(lua_State *L)
 {
 	const char *why = luaL_checkstring(L, 1);

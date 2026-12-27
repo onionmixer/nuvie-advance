@@ -86,6 +86,7 @@ class U6Actor: public Actor
  void u6_load_worktype(uint8 new_worktype);
  void revert_worktype();
  void change_base_obj_n(uint16 val);
+ void u6_word_alone(uint16 type); // plan 130: another type, frame 0; nothing else of the record
  void set_direction(uint8 d);
  void face_location(uint16 lx, uint16 ly);
  void clear();

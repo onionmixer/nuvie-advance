@@ -1052,7 +1052,9 @@ function actor_take_hit(attacker, defender, max_dmg)
       -- [U6 orig] plan 109i-42 §229: the attack's hit (0x2CD10 -> 0x2C2E5) raises a selected dead Avatar inside it
       -- [U6 orig] (0x2A8DA -> 0x2A86A -> 0x1890C); the attack then reads his HP again (2CD10:69) and goes on
       g_take_hit_depth = g_take_hit_depth + 1
+      g_hit_name = nil
       local call_ok, exp_gained, hit_ok = pcall(actor_hit, defender, max_dmg, attacker)
+      if actor_name ~= nil then actor_name = g_hit_name or actor_name end
       g_take_hit_depth = g_take_hit_depth - 1
       if not call_ok then error(exp_gained, 0) end
       if hit_ok == false then return false end
@@ -1098,7 +1100,7 @@ function actor_take_hit(attacker, defender, max_dmg)
          end
          
          local actor_type = actor_tbl[attacker_obj_n]
-         if actor_type ~= nil and actor_type[15] == 1 and math.random(0, 3) == 0 and defender.actor_num ~= 0 then --actor is poisonous, don't poison vehicles.
+         if actor_type ~= nil and actor_type[15] == 1 and math.random(0, 3) == 0 then -- [U6 orig] plan 130: 0x2CFEB..0x2D013: any record, a vehicle (0) too
          	defender.poisoned = true
          	print("`"..actor_name.." poisoned!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
          end
@@ -1155,7 +1157,8 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 			local rand_party_member = party_get_member(party_member_num)
 			local _, hit_ok = actor_hit(rand_party_member, max_dmg, attacker)
 			if hit_ok == false then return 0, false end
-			actor_wound_msg(rand_party_member) -- [U6 orig] 0x2C386: 0x2C97F right after the member's hit (plan 109i-42 §159)
+			if actor_wound_msg(rand_party_member) then g_hit_name = Actor.u6_name(rand_party_member) end -- plan 130: 0x1D15C's one buffer (ds:D7DC), which 0x2CD10 prints again
+			-- [U6 orig] 0x2C386: 0x2C97F right after the member's hit (plan 109i-42 §159)
 		else
 			-- actor hit logic here
 			if max_dmg >= defender.hp then
@@ -1166,6 +1169,14 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 				local a_dying = a_word ~= nil
 				-- [U6 orig] plan 109 §440: 0x2C2E5:148-153 - status & 0x20, then 0x35F9B finds the record's word type in the type
 				-- [U6 orig] list (-1: none, no experience) and sums its six table bytes / 4: for such a member the record's type
+				if defender_obj_n == 412 and defender.actor_num == 0 and u6_shadow_active() then
+					-- [U6 orig] plan 130: 0x2C3A9 - the party's ship, whatever its hit points: a raft where it is, 10 hit points
+					u6_attack_forget(defender)
+					if not u6_ship_break() then return 0, false end
+					defender.hp = 10
+					u6_panel_hit(0)
+					return 0, true
+				end
 				u6_attack_forget(defender) -- [U6 orig] 0x2C39C-0x2C3A3: ds:04A7 == the dying actor -> -1, first (plan 109i-42 §194)
 
 				-- [U6 orig] plan 109 §448: a slime split off a contained member record carries the member's status (0x80 nuvie's
@@ -1340,6 +1351,7 @@ function actor_wound_msg(actor, lead)
 	if s ~= nil then
 		print(s)
 		if U6_SCROLL_OUTPUT == 0 then u6_sched_live("prompt") end -- [U6 orig] plan 129: 0x2C9D5 - 033B = 1 though a foe's spell holds the text back
+		return true -- plan 130: the name was made (ds:D7DC)
 	end
 end
 

@@ -558,6 +558,7 @@ public:
     int vehicle_freed_hp() const { return veh_freed_hp; }
     bool vehicle_left_stow(Actor *v0);                     // plan 109 S4b(c): Y (the old vehicle's number reused) into record 0  // plan 109i-42 §225: record 0 takes its word (0x2722E: objw[0] = objw[r])
     std::vector<int> ship_picks_here();
+    bool ship_break();                                     // plan 130: 0x2C2E5's 0x19C branch (the party's ship is beaten)
     bool ship_adopt(Actor *ship, const std::vector<int> &picks, bool place, const char *what);
     // [U6 orig] plan 107c-2: switching vehicles (0x34919 + 0x2722E aboard) and leaving a ship into its skiff
     // (0x274B5(0)) - the whole sequence on the model, then nuvie's direct handling inside the transaction; *_end binds

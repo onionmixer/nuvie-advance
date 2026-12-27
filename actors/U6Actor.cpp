@@ -511,6 +511,18 @@ void U6Actor::change_base_obj_n(uint16 val)
 	init();
 }
 
+void U6Actor::u6_word_alone(uint16 type)
+{
+ unlink_surrounding_objects(false);
+ base_obj_n = type;
+ frame_n = 0;
+ base_actor_type = get_actor_type(type);
+ set_actor_obj_n(type);
+ current_movetype = actor_type->movetype;
+ body_armor_class = base_actor_type->body_armor_class;
+ u6_walk_frame_from_frame();
+}
+
 void U6Actor::set_direction(uint8 d)
 {
  if(is_alive() == false || is_immobile())

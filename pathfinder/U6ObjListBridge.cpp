@@ -12356,6 +12356,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             { if(b->active()) { hz_why = "0x1CB82 inside the walk / formation: undefined query"; } else hz_why = "0x12C6C inside the walk / formation: a worktype's byte (not translated)"; fail = true; return; }
         if(Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0 && !b->idle_tick())
             { hz_why = "0x12C6C inside the walk / formation: an animated tile's number (not translated)"; fail = true; return; }
+        Game::get_game()->get_map_window()->u6_hit_rain_screen(true, 1);   // [U6 orig] plan 130: 0x1297E(1)'s rain, a hundred new drops a pass
         b->bb_capture(true);                             // (the screen, and the buffer it is copied from: what planners left there is drawn over)
         if(through) wt_reload();
     }
@@ -13197,6 +13198,7 @@ try
         int a = s.roster[i];
         GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
         veh_gather.push_back(go);
+        if(!lg.died.count(a)) game->get_actor_manager()->get_actor((uint8)a)->u6_set_mpts(lg.g.mpts[a]);   // [U6 orig] plan 130: 0x18513's DEX
     }
     // plan 109 §510: record 0's movement flags after 0x2C14F(0, roster[0]) (the model keeps none - nuvie's actor carries them)
     veh_rec0_set = true; veh_rec0_mf = s.move_flags[0]; veh_rec0_leader = s.roster[0];
@@ -13363,6 +13365,7 @@ try
         int a = s.roster[i];
         GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
         veh_gather.push_back(go);
+        if(!lg.died.count(a)) game->get_actor_manager()->get_actor((uint8)a)->u6_set_mpts(lg.g.mpts[a]);   // [U6 orig] plan 130: 0x18513's DEX
     }
     veh_rec0_set = true; veh_rec0_mf = s.move_flags[0]; veh_rec0_leader = s.roster[0];   // plan 113o O5: 0x2C14F(0, roster[0]) ran before the deletion
     ghost0 = false;                                      // (record 0 is the deleted vehicle now - Player::set_actor's ghost stop)
@@ -15987,6 +15990,25 @@ std::vector<int> U6ObjListBridge::ship_picks_here()
         if(log[i] >= 0x100 && (c->objw[log[i]] & 0x3FF) == 0x19C)
             picks.push_back(log[i]);
     return picks;
+}
+
+/* [U6 orig] plan 130: 0x2C2E5's branch for the ship - 0x1A62D(1, its square) finds the two hull parts, but 0x1AC65 leaves
+ * at once for a record of type 0x19C (0x1ACAB): they stay on the map as they are. Record 0's word becomes 0x19F (frame 0),
+ * ds:17B0 1; its square, tables and movement points stay (the caller writes the hit points, 10) */
+bool U6ObjListBridge::ship_break()
+{
+    if(!shadow) return false;
+    U6Actor *v = static_cast<U6Actor *>(Game::get_game()->get_actor_manager()->get_actor(0));
+    if(ghost0 || v->get_obj_n() != OBJ_U6_SHIP || (m->objw[0] & 0x3FF) != 0x19C || (m->flags[0] & 0x18))
+        { stop("vehicle: a ship beaten that is not the party's (0x2C2E5, not translated)"); return false; }
+    const std::vector<int> picks = ship_picks_here();
+    if(!picks.empty() && picks[0] < 0) { stop("vehicle: the beaten ship's hull pick (0x1A62D on a copy) was refused"); return false; }
+    if(!picks.empty()) m->last_spilled = -1;             // 0x1AC77
+    m->objw[0] = 0x19F;
+    v->u6_word_alone(OBJ_U6_RAFT);
+    effect_pending(1);
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST vehicle: the ship is a raft at %d,%d,%d\n", m->X(0), m->Y(0), m->Z(0));
+    return true;
 }
 
 /* [U6 orig] plan 109i-42 §223: nuvie's body list of the ship actor := the model's hull picks (0x1A62D finds them by
