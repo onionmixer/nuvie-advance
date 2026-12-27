@@ -21562,6 +21562,8 @@ bool U6ObjListBridge::flight_effects(const char *what)
     const std::vector<int32_t> steps=f.steps,sound=f.sound;
     const bool drawn=f.drawn,dispatch=f.dispatch;
     const uint16 mode=f.mode;
+    const U6FlightPicture::Path path=f.path;
+    if(path.on && (path.n==1 || path.n==16)) flight_left.after(path,explosion_state.hits);
     const int32_t rev=f.rev;   // F11: flag 1 (the boomerang's return) - the sound value local_256 - u, the palette tick keeps u
     f.on=false; f.steps.clear(); f.sound.clear(); f.rev=0;
     if(!shadow) return true;
@@ -21579,22 +21581,81 @@ bool U6ObjListBridge::flight_effects(const char *what)
         SoundManager *sm=Game::get_game()->get_sound_manager();
         std::unique_ptr<U6AmbientPcm::Program> pcm;
         if(sm->is_audio_enabled()) pcm.reset(new(std::nothrow) U6AmbientPcm::Program(sm->is_sfx_enabled()));
+        // plan 128: the pictures come with the sounds, before 0x12C6C (classic style alone: the others keep their animation, after both)
+        MapWindow *map=Game::get_game()->get_map_window();
+        std::vector<uint8> buffer;
+        std::vector<uint32> when;                                 // each picture: 0x3B8AA's units since the flight began
+        const bool sounds=sm->is_audio_enabled();
+        uint32 units=0;
+        const bool pictures=path.on && !steps.empty() && flight_ready() && map->u6_flight_begin();
         ok=host.screen(0);
+        const bool shown=map->u6_flight_buffer(buffer,ok && view_current()) && pictures;
+        if(getenv("U6_SHOTS") && !shown && path.on) fprintf(stderr,"SELFTEST FLIGHT old: steps %u ds %u tf %u tiles %d screen %d buffer %u view %d\n",(unsigned)steps.size(),(unsigned)view_ds.size(),(unsigned)tf.size(),bb_load() ? 1 : 0,pictures ? 1 : 0,(unsigned)buffer.size(),view_current() ? 1 : 0);
         for(size_t i=0,j=0;ok && i<steps.size();++i) {
             // F2b: 36E85(u, 5) only when ray 0 drew on u (0x38307), the palette tick when any ray did (0x3866B)
-            if(j<sound.size() && sound[j]==steps[i]) { ++j; ok=host.flight_sound((uint16)(rev ? rev-steps[i] : steps[i]),pcm.get(),mode); }
+            if(j<sound.size() && sound[j]==steps[i]) { ++j; if(sounds) units+=FLIGHT_SOUND; ok=host.flight_sound((uint16)(rev ? rev-steps[i] : steps[i]),pcm.get(),mode); }
             if(ok && (steps[i]&3)==0) { palette_tick(); if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS palette\n"); }
+            when.push_back(units); units+=FLIGHT_DRAW;
+            if(shown && pcm) pcm->play([](U6Speaker::Tune &t) { t.rest(FLIGHT_DRAW); return true; });
         }
-        if(ok && pcm) { pcm->event(U6Ambient::OFF,0,0,0,0,0); sm->playU6AmbientProgram(pcm.release()); }
+        if(ok && pcm) { pcm->event(U6Ambient::OFF,0,0,0,0,0); sm->playU6AmbientProgram(pcm.release(),!shown); }
+        if(ok && shown) flight_pictures(path,buffer,steps,when,units);
         ok=ok && host.alive();
     }
-    if(!ok) { effects_note_refused(); if(shadow) stop(std::string("flight effects (")+what+"): refused"); return false; }
+    if(!ok) { U6DirtyRect::token().on=false; effects_note_refused(); if(shadow) stop(std::string("flight effects (")+what+"): refused"); return false; }
     if(!dispatch) return true;                                // 0x3881D / 0x38823 / 0x38829: tile 0, flags & 2 / 8 -> no 0x12C6C
     if(getenv("U6_EFFECTS_TRACE"))
         fprintf(stderr,"U6EFFECTS 12c6c counter=%u pending=%u gate=%u quake=%u\n",effect_idle_counter(),effect_pending(),effect_enabled(),effect_quake());
     if(effect_dispatch(false,true)!=EFFECTS_DONE)
-        { if(shadow) stop(std::string("flight effects (")+what+"): 0x12C6C refused"); return false; }
+        { U6DirtyRect::token().on=false; if(shadow) stop(std::string("flight effects (")+what+"): 0x12C6C refused"); return false; }
     return true;
+}
+
+// plan 128: will a flight's pictures be shown by flight_effects? (then nobody draws it before)
+bool U6ObjListBridge::flight_ready()
+{
+    return view_current() && tf.size()>=0x1000 && bb_load() && Game::get_game()->get_map_window()->u6_flight_ready();
+}
+
+/* [U6 orig] plan 128: 0x37CBD's pictures, each at its time (3000 instructions a ms, as every wait here); every fourth step turns the
+ * palette first (0x114D0) */
+void U6ObjListBridge::flight_pictures(const U6FlightPicture::Path &path,std::vector<uint8> &buffer,const std::vector<int32_t> &steps,
+                                      const std::vector<uint32> &when,uint32 whole)
+{
+    Game *game=Game::get_game();
+    MapWindow *map=game->get_map_window();
+    const Tile *tile=game->get_tile_manager()->get_tile(path.tile);
+    const U6BackBuffer::Tiles *water=bb_animated();
+    const bool turning=game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP)==0;
+    // 0x1297E(0) draws the view's lists as they are: who has turned since (an attacker, 0x263D4) turns on the screen at the next list
+    std::vector<uint8> lists(U6BackBuffer::SIZE,0),known(U6BackBuffer::SIZE,0);
+    view_clock();
+    if(U6BackBuffer::render(water ? *water : bb_tiles,&view_ds[0],&lists[0],&known[0],false,bb_corner()))
+    {
+        std::vector<std::pair<int,int> > rain;
+        if(!U6DrvBlock::on()) map->u6_rain_points(rain);
+        for(int i=0;i<U6BackBuffer::SIZE;++i) if(known[i]) buffer[i]=lists[i];
+        for(size_t i=0;i<rain.size();++i)
+        {
+            const int at=rain[i].second*U6BackBuffer::W+rain[i].first;
+            if(rain[i].first>=0 && rain[i].first<U6BackBuffer::W && at>=0 && at<U6BackBuffer::SIZE && known[at]) buffer[at]^=8;
+        }
+    }
+    const uint32 begin=SDL_GetTicks();
+    auto until=[&](uint32 units) { const uint32 at=units/3000,now=SDL_GetTicks()-begin; if(now<at) SDL_Delay(at-now); };
+    size_t i=0;
+    selftest_shot("was");
+    U6FlightPicture::fly(path,tile->data,water ? *water : bb_tiles,&view_ds[0],tf2p(),buffer,[&](int u,const int r[4],const std::vector<uint8> &b) {
+        while(i<steps.size() && steps[i]<u) ++i;
+        if(i<steps.size()) until(when[i]);
+        if(turning && (u&3)==0) game->get_palette()->rotatePalette();
+        map->u6_flight_show(&b[0],r);
+        if(getenv("U6_SHOTS")) fprintf(stderr,"SELFTEST FLIGHT u %d at %u ms\n",u,(unsigned)(SDL_GetTicks()-begin));
+        selftest_shot("fly");
+        return true;
+    });
+    until(whole);
+    U6DirtyRect::token().shown=true;
 }
 
 /* [U6 orig] plan 109 §513 F8a: Hail Storm 0x38C40's model calls (U6HailStorm::State is driven by HailstormAnim).
@@ -22141,6 +22202,8 @@ bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z
     U6DirtyRect::token().on=false;
     U6DirtyRect::Flight &f=U6DirtyRect::flight();f.begin(true,6);
     const int code=U6DirtyRect::drawn_rays(16,x,y,tx,ty,tile,ccx,ccy,stops,w4,&f.steps,&f.sound,true);
+    f.path.set(16,x,y,tx,ty,stops,tile,6,ccx,ccy);
+    std::copy(flight_left.v,flight_left.v+32,f.path.left);
     U6DirtyRect::unknown();
     if(getenv("U6_OBJLIST_TRACE")) {
         fprintf(stderr,"U6OBJLIST explosion flight: at %u,%u,%u tile 0x%x centre %u,%u code %d state %u token %d stops",x,y,z,
@@ -22893,6 +22956,7 @@ int U6ObjListBridge::web_flight(Actor *caster,uint16 x,uint16 y,bool &reached)
     int code=0;
     if(tile!=0) {
         code=U6DirtyRect::drawn_rays(9,fx,fy,rx,ry,tile,ccx,ccy,paths.stop_step,w4,&f.steps,&f.sound);
+        f.path.set(9,fx,fy,rx,ry,paths.stop_step,tile,0xC,ccx,ccy);
         switch(code) {
         case 0: break;
         case 1: U6DirtyRect::state()=U6DirtyRect::KNOWN;for(int i=0;i<4;++i) U6DirtyRect::known_words()[i]=w4[i];break;
@@ -22971,6 +23035,9 @@ int U6ObjListBridge::wind_flight(Actor *caster,uint16 x,uint16 y,uint16 tile,uin
     uint16 w4[4];
     U6DirtyRect::Flight &f=U6DirtyRect::flight();f.begin(true,6);
     const int code=U6DirtyRect::drawn_rays(5,fx,fy,rx,ry,tile,ccx,ccy,paths.stop_step,w4,&f.steps,&f.sound,true);
+    f.path.set(5,fx,fy,rx,ry,paths.stop_step,tile,6,ccx,ccy);
+    flight_left.wind(fx);
+    std::copy(flight_left.v,flight_left.v+32,f.path.left);
     switch(code) {
     case 0: break;
     case 1: U6DirtyRect::state()=U6DirtyRect::KNOWN;for(int i=0;i<4;++i) U6DirtyRect::known_words()[i]=w4[i];break;
@@ -23102,6 +23169,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
             case 1: U6DirtyRect::state()=U6DirtyRect::KNOWN;for(int i=0;i<4;++i) U6DirtyRect::known_words()[i]=w4[i];break;
             default: U6DirtyRect::state()=U6DirtyRect::UNKNOWN;break;
             }
+            f.path.set(n,fx,fy,rx,ry,stops,tile,0,cx,cy);
             U6DirtyRect::rays_token(tile,(uint16)fx,(uint16)fy,n,ex,ey);   // F2c: projectile_anim_multi to triple_ends
         } else if(tile==0) {
             U6DirtyRect::undrawn_path(len0,stop0);

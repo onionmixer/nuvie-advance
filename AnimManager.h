@@ -229,6 +229,7 @@ protected:
     sint16 old_relpos; // when moving diagonally, last relative position on minor axis
     float x_left, y_left; // when unable to move in a call, fractional movement values are collected here
     uint16 x_dist, y_dist; // distances from start->target on X-axis & Y-axis
+    bool u6_shown; // plan 128: U6ObjListBridge::flight_pictures showed this flight - it hits and ends at once, undrawn
 
     bool update();
     MapCoord get_location();
@@ -317,9 +318,12 @@ class ProjectileAnim : public TileAnim
 
     bool leaveTrailFlag;
     bool rotateFlag;
+    bool u6_shown; // plan 128: as TossAnim's
+    bool u6_step();
 public:
     ProjectileAnim(uint16 tileNum, MapCoord *start, vector<MapCoord> target, uint8 animSpeed, bool leaveTrailFlag = false, uint16 initialTileRotation = 0, uint16 rotationAmount = 0, uint8 src_y_offset=0);
     ~ProjectileAnim();
+    void u6_hide() { u6_shown = true; } // plan 128: its flight's own pictures follow (flight_ready)
     void start();
 
     bool update();

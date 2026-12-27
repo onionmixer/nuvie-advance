@@ -26,6 +26,7 @@
 #include "U6Ambient.h"
 #include "U6RefCode.h"
 #include "U6Effects.h"
+#include "U6FlightPicture.h"
 #include "U6ExplosionFootprint.h"
 
 class Obj;
@@ -891,6 +892,7 @@ public:
     int spell_web(int cx, int cy, int z, int *count);            // 109i-42 §176: 0x246AC's nine webs - 1 done (count made), -1 inactive / refused
     int spell_reappear(int word, int x, int y, int z, Obj **made); // 109i-42 §177: 0x234B2 - 1 made, 0 refused (No effect), -1 inactive
     int spell_vanish(Obj *o);                                    // 109i-42 §177: 0x225D6's 0x1AC65 with its spill - 1 deleted, -1 inactive / stopped
+    bool flight_ready(); // plan 128
     bool flight_effects(const char *what);               // §513 F1: a drawn 37CBD flight's in-flight effects (U6DirtyRect::flight)
     bool spell_effects(int mode, const char *what);      // 109i-42 §179: 0x18F86 (mode 0), + 0x12C6C (1), 2A48 = 1 first (2)
     bool spell_quake(uint16 magnitude, uint16 count);    // plan 125: Tremor's 0x3914D
@@ -982,6 +984,7 @@ public:
 
 private:
     U6ExplosionFootprint::State explosion_state;
+    U6FlightPicture::Left flight_left; // plan 128
     U6ObjListBridge();
     bool sleep_prepare(const U6ObjList::Mem &trial, const U6Death::State &s, int actor,
                        std::set<int> &push, std::set<Obj *> &detach, bool dead_ok = false);
@@ -1337,6 +1340,9 @@ public:
     bool buf4d50_known(uint32 off) const { return off < b4d50_known.size() && b4d50_known[off]; } // plan 109 §513 2b C3a
 private:
     bool bb_load();
+    // plan 128: 36E85's 40 x (0x3B8AA(1, 8) and its own instructions), and what a picture takes besides (runtime/work/128/fly.py)
+    enum { FLIGHT_SOUND = 40 * 717, FLIGHT_DRAW = 11000 };
+    void flight_pictures(const U6FlightPicture::Path &path, std::vector<uint8> &buffer, const std::vector<int32_t> &steps, const std::vector<uint32> &when, uint32 whole);
     std::vector<uint8> view_ds, view_far;   // plan 109i-29a: the view caches' DS image and the far tables (process lifetime)
     uint8 view_light = 7;                   // ds:2C55 (signed light level; 29b computes it, 29c loads / saves it)
     uint8 light_cells[121]; int light_key[6] = { -1, -1, -1, -1, -1, -1 };   // plan 117: view_light_now's last light and what it is of

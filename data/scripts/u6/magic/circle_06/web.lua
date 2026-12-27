@@ -21,7 +21,7 @@ for i=target_x-1,target_x+1 do
 	end
 end
 
-projectile_anim_multi(564, caster.x, caster.y, targets, 2, 0, 0) --564 = web tile num
+if not u6_flight_ready() then projectile_anim_multi(564, caster.x, caster.y, targets, 2, 0, 0) end --564 = web tile num; (plan 128: with the model u6_flight_effects shows the flight)
 
 -- [U6 orig] 0x38BAE: 0x37CBD(0xC, the web tile, range 7) with the eight neighbours and the centre at once - false
 -- [U6 orig] when any of the nine stops short. Each target's stop rule is 0x2BB2F's (flags 4 / 8 only change sound and

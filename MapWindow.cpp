@@ -1293,14 +1293,16 @@ inline void MapWindow::drawActor(Actor *actor, int phase)
 
         if(actor->obj_flags&OBJ_STATUS_INVISIBLE)
         {
+            // [U6 orig] plan 128: 0x1CB82 - the outline alone, in the colour of a curse, else of a protection, else its own
+            const uint8 outline = game_type != NUVIE_GAME_U6 ? 0x0B : actor->is_cursed() ? 0x09 : (actor->status_flags&ACTOR_STATUS_PROTECTED) ? 0x0C : 0x0B;
             rtile = new Tile(*tile);
             for(int x = 0; x < 256; x++)
                 if(rtile->data[x] != 0x00)
                     rtile->data[x] = 0xFF;
                 else
-                    rtile->data[x] = 0x0B;
+                    rtile->data[x] = outline;
         }
-        else if(actor->status_flags&ACTOR_STATUS_PROTECTED) // actually this doesn't appear when using a protection ring
+        else if((actor->status_flags&ACTOR_STATUS_PROTECTED) && !(actor->is_cursed() && game_type == NUVIE_GAME_U6)) // actually this doesn't appear when using a protection ring
         {
             rtile = new Tile(*tile);
             for(int x = 0; x < 256; x++)
@@ -1968,17 +1970,65 @@ bool MapWindow::u6_effect_screen(int n)
 	u6_screen_n = n;
 	game->get_gui()->Display();
 	u6_screen_n = 1;
+	if(!u6_flight_seen.empty()) { u6_flight_drawn = true; u6_flight_take(u6_flight_back); }
 	if(generation != bridge->generation() || (active && !bridge->active())) return false;
 	bridge->bb_capture(n != 0);   // [U6 orig] plan 109 S6e-2: what 0x1297E drew into the back buffer (9E39 [0, 0x7900))
 	// [U6 orig] plan 119: the frame has the mouse pointer (0x3B08C / 0x3B0B3 at 12C0E / 12C13); only the frame - what reads the screen next has not
-	Cursor *pointer = game->get_cursor();
+	Cursor *pointer = u6_flight_seen.empty() ? game->get_cursor() : NULL;
 	if(pointer) pointer->display();
-	game->get_screen()->update();
+	if(u6_flight_seen.empty()) game->get_screen()->update(); // (plan 128: a flight's 0x1297E(0) draws its buffer alone)
 	if(pointer) pointer->clear();
 	if(exchange) bridge->effect_exchange(0);
 	if(getenv("U6_OBJLIST_TRACE"))
 		fprintf(stderr,"U6OBJLIST effect screen: n %d exchange %d pending %d\n",n,exchange,bridge->effect_exchange());
 	return true;
+}
+
+/* [U6 orig] plan 128: 0x37CBD's pictures (U6FlightPicture.h). The screen keeps what it had while 0x1297E(0) draws the buffer; then only
+ * the rectangle of each picture changes. Classic style with every index known, else false / nothing (the old animation then). */
+bool MapWindow::u6_flight_take(std::vector<uint8> &buf)
+{
+	const uint16 x0 = game->get_game_x_offset(), y0 = game->get_game_y_offset();
+	buf.assign(U6FlightPicture::SIZE, 0);
+	for(int y = 8; y <= 0xA7; y++) // (no picture reaches further: 0x37A0F)
+		for(int x = 8; x <= 0xA7; x++)
+		{
+			const int c = screen->u6_index_at(x0 + x, y0 + y);
+			if(c < 0) { buf.clear(); return false; }
+			buf[y * U6FlightPicture::W + x] = (uint8)c;
+		}
+	return true;
+}
+
+bool MapWindow::u6_flight_begin()
+{
+	u6_flight_drawn = false; u6_flight_back.clear();
+	return game->is_orig_style() && u6_flight_take(u6_flight_seen);
+}
+
+bool MapWindow::u6_flight_buffer(std::vector<uint8> &buf, bool good)
+{
+	u6_flight_screen.swap(u6_flight_seen); u6_flight_seen.clear();
+	if(u6_flight_screen.empty()) return false;
+	const bool ok = good && u6_flight_drawn;
+	if(ok) { buf = u6_flight_back.empty() ? u6_flight_screen : u6_flight_back; u6_flight_blit(); } // (the view's lists give the squares anyway)
+	else game->get_screen()->update(); // the frame held back
+	u6_flight_back.clear();
+	return ok;
+}
+
+void MapWindow::u6_flight_blit()
+{
+	screen->blit(game->get_game_x_offset() + 8, game->get_game_y_offset() + 8, &u6_flight_screen[8 * U6FlightPicture::W + 8], 8, 160, 160, U6FlightPicture::W, false);
+}
+
+void MapWindow::u6_flight_show(const uint8 *buf, const int r[4])
+{
+	if(u6_flight_screen.empty()) return;
+	for(int y = r[2]; y <= r[3]; y++)
+		memcpy(&u6_flight_screen[y * U6FlightPicture::W + r[0]], buf + y * U6FlightPicture::W + r[0], r[1] - r[0] + 1);
+	u6_flight_blit();
+	screen->update();
 }
 
 void MapWindow::u6_effect_frame_begin()
@@ -2094,6 +2144,9 @@ void MapWindow::drawCursors(SDL_Rect &clip_rect)
      left[i] = (u6_cursor_gone[i / 16] >> (i % 16)) & 1 ? 0xff : cursor_tile->data[i];
    screen->blit(area.x+cursor_x*16,area.y+cursor_y*16,left,8,16,16,16,true,&clip_rect);
   }
+
+ if(u6_cross && !show_cursor && !show_use_cursor && u6_screen_n != 0)
+   screen->blit(area.x+((win_width-1-map_center_xoff)/2+u6_cross_cx-5)*16,area.y+((win_height-1)/2+u6_cross_cy-5)*16,(unsigned char *)cursor_tile->data,8,16,16,16,true,&clip_rect);
 
  if(show_use_cursor)
   {

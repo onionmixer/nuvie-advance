@@ -1,4 +1,5 @@
 local caster = magic_get_caster()
+if u6_read_keeps_focus then u6_read_keeps_focus() end -- [U6 orig] 0x24298
 local actor = select_actor_with_projectile(0x18b, caster)
 
 if actor == nil then return end
@@ -59,7 +60,7 @@ if obj ~= nil then
 	if u6_cache_fill_actor then u6_cache_fill_actor(caster) end   -- (C2a: its slots)
 	if u6_e70f_1e272 then u6_e70f_1e272() end -- (2b: its 0x1E27E and 0x1DF45's grid - the cells)
 	player_subtract_karma(5)
-	magic_success()
+	print("\nSuccess\n") -- [U6 orig] 0x24537-0x24568: the text alone, no 0x36E85 (plan 128)
 	-- [U6 orig] plan 109 §513 PB-3: 0x2454D-0x24563 - 04B3 = 2C54, 07CE = 0, 033A++, then E70D / E70B = 0
 	if u6_pickpocket_end then u6_pickpocket_end(1) end
 else

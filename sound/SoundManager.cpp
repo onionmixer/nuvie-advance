@@ -785,9 +785,9 @@ void SoundManager::update()
 
 }
 
-bool SoundManager::playU6AmbientProgram(U6AmbientPcm::Program *program)
+bool SoundManager::playU6AmbientProgram(U6AmbientPcm::Program *program, bool hold)
 {
-  return u6_speaker_submit(program,true);
+  return u6_speaker_submit(program,hold);
 }
 
 void SoundManager::u6_speaker_stop()

@@ -814,6 +814,8 @@ friend class Magic; // FIXME
  bool u6_peer_read = false; // plan 125: the Peer spell waits for its key
  bool u6_peer_key(const SDL_Keysym &key, char ascii);
  int u6_peer_panel_enter(); // plan 127
+ void u6_leave_cross(); // [U6 orig] plan 128
+ bool u6_cross_noted = false; int u6_noted_cx = 5, u6_noted_cy = 5; // the cell before nuvie moved its cursor to a press
  void u6_peer_focus(sint8 focus);
  void u6_peer_end();
  void u6_eye_enter();

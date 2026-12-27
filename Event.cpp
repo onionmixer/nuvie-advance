@@ -1753,6 +1753,7 @@ void Event::u6_clamp_attack_cell(uint16 range) {
 }
 
 void Event::try_next_attack() {
+  map_window->u6_cross = false; // [U6 orig] 0x2DA27 / 0x2DA89
   if (Game::get_game()->get_actor_manager()->get_avatar()->get_hp() == 0) // need to end turn if Avatar died
   {
     endAction();
@@ -1799,6 +1800,10 @@ bool Event::attack() {
   // square is B6AF / B6B1, not the cursor's
   const bool latched = u6_attack_latched;
   u6_attack_latched = false; // (the first weapon only: the next weapon's read is ordinary)
+  if (!latched)
+    u6_leave_cross();
+  if (game_type_u6() && !game->is_new_style())
+    map_window->set_show_cursor(false); // [U6 orig] plan 128: Enter's 0x16A3A - no cross in the attack's pictures; after a press u6_cross
   MapCoord target = latched ? MapCoord((uint16) u6_pick_x, (uint16) u6_pick_y, player->get_actor()->get_z())
                             : map_window->get_cursorCoord();
   // [U6 orig] plan 109i-42 §194: 0x2DB66-0x2DB69 - ds:04A7 = b6b3 after the command's first input only (0x15747's map
@@ -2445,6 +2450,7 @@ bool Event::look(Obj *obj) {
         // cursor (16399.c 243-249) or a cursor hidden by space / ESC, 2 for the inventory focus (S14b-1), else 1 (a mouse
         // result leaves it, 16399.c 41-58)
         u6_look_list_0492 = (u6_enter_pick || u6_prompt_was_hidden) ? 0 : u6_cmd_focus2 ? 2 : 1;
+        map_window->u6_cross = false; // (the list's read has its own cursor)
         game->get_script()->call_look_obj(obj);
         Actor *reader = obj->get_actor_holding_obj();
         if (!reader)
@@ -5549,6 +5555,24 @@ bool Event::u6_peer_key(const SDL_Keysym &key, char ascii) {
 }
 
 // plan 127: 0492 = focus, the cursors nuvie shows for it
+/* [U6 orig] plan 128: a read of 0x17099 / 0x16399 ends - ds:0492 stays 1 after a press on the map (0x15747) or a direction key (0x16B38), the cross at
+ * its cell; Enter (0x16A3A), a digit (0x16D31) and the Esc before the last (0x165D6) left 0. The Move's "To " (04BE 0, 0497 0) loses it at the next draw */
+void Event::u6_leave_cross() {
+  const bool noted = u6_cross_noted;
+  u6_cross_noted = false;
+  map_window->u6_cross = false;
+  if (!game_type_u6() || game->is_new_style())
+    return;
+  map_window->u6_cross_cx = map_window->u6_cross_cy = 5;
+  if (noted) {
+    map_window->u6_cross_cx = u6_noted_cx;
+    map_window->u6_cross_cy = u6_noted_cy;
+  } else if (map_window->get_show_cursor())
+    map_window->u6_cursor_cell(map_window->u6_cross_cx, map_window->u6_cross_cy);
+  const bool shown = map_window->get_show_cursor() || (map_window->get_show_use_cursor() && last_mode != PUSH_MODE);
+  map_window->u6_cross = shown && !input.select_from_inventory && !u6_enter_pick && !u6_digit_pick && (mode == ATTACK_MODE ? noted : !u6_prompt_was_hidden); // (Attack's Enter comes without a press)
+}
+
 void Event::u6_peer_focus(sint8 focus) {
   u6_cast_0492 = focus;
   InventoryView *iv = view_manager->get_inventory_view();
@@ -11206,6 +11230,8 @@ void Event::endAction(bool prompt) {
     }
     if (mode == INPUT_MODE)
       u6_press_dir_end(); // plan 49
+    if (mode == INPUT_MODE && !input.get_text)
+      u6_leave_cross();
     mode = last_mode;
 //        callback_target = 0;
     input.get_text = false;
@@ -11262,6 +11288,10 @@ void Event::set_mode(EventMode new_mode) {
   else
     last_mode = MOVE_MODE;
   mode = new_mode;
+  if (mode != WAIT_MODE && map_window) { // (plan 128: a new read, or the command over)
+    map_window->u6_cross = false;
+    u6_cross_noted = false;
+  }
 
   // re-init input state
   if (mode == INPUT_MODE || mode == KEYINPUT_MODE) {
@@ -11876,6 +11906,10 @@ void Event::u6_mdir_begin(int focus, int cx, int cy) {
 /* PB-4b-5c-5b-18: the cell of Move's first read (0493 / 0494), taken before nuvie moves its cursor to a press; pushFrom uses it once.
  * PB-4b-5c-5c-2c: a spell's square read too (Pickpocket's get_inventory_obj) */
 void Event::u6_note_prompt_cell() {
+  u6_cross_noted = true;
+  u6_noted_cx = u6_noted_cy = 5;
+  if (map_window->get_show_cursor())
+    map_window->u6_cursor_cell(u6_noted_cx, u6_noted_cy);
   u6_prompt_cell = false;
   u6_obj_press_map = u6_obj_press_inv = false; // (PB-4b-5c-5d-4d: a spell's object read - the map cursor shown, not the inventory's: 0492 1;
   if (game_type_u6() && mode == INPUT_MODE && is_u6_magic_input() && magic->is_waiting_for_obj() && !u6_prompt_no_cursor // 4e: the inventory's: 2)

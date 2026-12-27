@@ -262,7 +262,9 @@ uint16 CannonballEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
             vector<MapCoord> t;
             for(int i=0;i<16;i++) t.push_back(MapCoord(u6_exp_plan.x[i],u6_exp_plan.y[i],u6_z));
             MapCoord c(u6_exp_x,u6_exp_y,u6_z);
-            anim=new ProjectileAnim(EXP_EFFECT_TILE_NUM,&c,t,3,true); // EXP_EFFECT_SPEED
+            ProjectileAnim *rays=new ProjectileAnim(EXP_EFFECT_TILE_NUM,&c,t,3,true); // EXP_EFFECT_SPEED
+            if(b->flight_ready()) rays->u6_hide();
+            anim=rays;
             add_anim(anim);
             u6_state=1;
             return 0;
@@ -2144,7 +2146,9 @@ void XorEffect::init_effect()
         return;
     }
     uint64_t before=map_window->get_overlay_generation();
+    map_window->u6_screen_n=0; // [U6 orig] plan 128: 0x21145's 0x1297E(0) has no cross
     capture = map_window->get_sdl_surface();
+    map_window->u6_screen_n=1;
     if(u6_checked && (!capture || !u6_call_valid() || map_window->peek_overlay()
                       || before!=map_window->get_overlay_generation()))
     {

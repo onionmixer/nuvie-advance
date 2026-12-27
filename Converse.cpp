@@ -378,6 +378,8 @@ bool Converse::uses_u6_original_scroll() const
 bool Converse::start(uint8 n)
 {
     U6ObjListBridge::ds_ran |= U6ObjListBridge::RAN_TALK; // plan 114a
+    if(gametype == NUVIE_GAME_U6)
+        Game::get_game()->get_map_window()->u6_cross = false; // [U6 orig] plan 128: 0x39466
     uint32 real_script_num = 0; // The script number in the converse file.
 
     // load, but make sure previous script is unloaded first

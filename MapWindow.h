@@ -209,6 +209,18 @@ class MapWindow: public GUI_Widget
  void u6_flight_over(int x, int y, int x1, int y1);
  void u6_flight_rect(int x, int y, int x1, int y1); // plan 127: one rectangle around all the tiles of a flight (ds:ECBC-ECC2)
  void u6_flight_dry(const unsigned char *data, int x, int y); // [U6 orig] plan 127: the pixels 0x37CBD / 0x37BBB draw over the rain
+ std::vector<uint8> u6_flight_seen, u6_flight_screen, u6_flight_back; // plan 128: the screen before a flight, as it is now, 0x1297E(0)'s buffer
+ bool u6_flight_drawn = false;
+ bool u6_flight_take(std::vector<uint8> &buf);
+ void u6_flight_blit();
+ bool u6_flight_ready() { std::vector<uint8> b; return game->is_orig_style() && u6_flight_take(b); }
+ bool u6_flight_begin();
+ bool u6_flight_buffer(std::vector<uint8> &buf, bool good);
+ void u6_flight_show(const uint8 *buf, const int r[4]);
+ // [U6 orig] plan 128: ds:0492 left at 1 with no read going on - 0x1297E(1) draws the cross at ds:0494 / 0493 (no cursor of nuvie's, nobody moves it):
+ // a read ended by a press or a direction key (0x16A3A clears it for Enter, 0x16D31 for a digit), until the command's end or its next read;
+ // a Cast whose spell was typed or chosen in the list (0x15FC3, 0x16F8A)
+ bool u6_cross = false; int u6_cross_cx = 5, u6_cross_cy = 5;
  void u6_cursor_whole() { for(int i = 0; i < 16; i++) u6_cursor_gone[i] = 0; }
  void u6_capture_indices(SDL_Surface *s);
  void set_show_cursor(bool state);

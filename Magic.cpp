@@ -780,8 +780,14 @@ void Magic::detach_u6_timer()
 
 bool Magic::check_u6_resume()
 {
+    const bool keeps = u6_read_keeps;
+    u6_read_keeps = false;
     if(magic_script && !magic_script->check_u6_magic_guard())
         return process_script_return(NUVIE_SCRIPT_REFUSED);
+    if(keeps)
+    {
+        Game::get_game()->get_map_window()->u6_cross = u6_cross_kept; // (the cell stays where the read left it)
+    }
     return !u6_refused;
 }
 
@@ -817,7 +823,21 @@ bool Magic::cast_spell_directly(uint8 spell_num)
 
 	if(magic_script)
     {
-        if(u6) magic_script->enable_u6_magic_guard();
+        if(u6)
+        {
+            magic_script->enable_u6_magic_guard();
+            // [U6 orig] plan 128: the key C puts the cell to the centre (0x13E46), the icon keeps the last one
+            MapWindow *map = Game::get_game()->get_map_window();
+            // (a staff's Use: as its own read left it; a target given by a press in the list: the read's focus and cell)
+            u6_read_keeps = false;
+            if(!u6_staff_cur.set)
+            {
+                map->u6_cross = !Game::get_game()->is_new_style() && event->get_mode() == CAST_MODE && event->u6_cast_0492 == 1;
+                map->u6_cross_cx = map->u6_cross_cy = 5;
+                if(event->u6_cast_icon) map->u6_cursor_cell(map->u6_cross_cx, map->u6_cross_cy);
+                if(u6_given_cur) { map->u6_cross_cx = event->u6_cast_cx; map->u6_cross_cy = event->u6_cast_cy; }
+            }
+        }
 		bool good=process_script_return(magic_script->start());
         return u6 ? good : true;
     }
@@ -954,6 +974,12 @@ void Magic::u6_cast_end()
 
 bool Magic::process_script_return(uint8 ret)
 {
+  if(Game::get_game()->get_game_type()==NUVIE_GAME_U6 && ret!=NUVIE_SCRIPT_ADVANCE_GAME_TIME && ret!=NUVIE_SCRIPT_TALK_TO_ACTOR)
+  {
+    MapWindow *map = Game::get_game()->get_map_window();
+    u6_cross_kept = map->u6_cross;
+    map->u6_cross = false;
+  }
   if(ret==NUVIE_SCRIPT_REFUSED)
   {
     event->u6_tk_reset();

@@ -460,6 +460,7 @@ bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 t
    uint16 cx = 0, cy = 0;                 /* ds:2C56 / 2C58 at the call (the bridge's model centre) */
    Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
    U6DirtyRect::drawn_path(from_x, from_y, to_x, to_y, cur_x, cur_y, tile, cx, cy, stop_step);
+   if(flags & 1) U6DirtyRect::flight().path.flags = 1;
    if(flags & 1) U6DirtyRect::flight().rev = dx; /* local_256: the path's pixel length (37CBD.c 98-133) */
   }
  if(stop_x) *stop_x = (uint16)cur_x;

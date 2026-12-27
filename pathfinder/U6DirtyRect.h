@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <vector>
+#include "U6FlightPicture.h"
 
 /* [U6 orig] plan 109 §513 E2c-a: the screen dirty rect ds:ECBC / ECBE / ECC0 / ECC2 as far as nuvie can know it.
  * Only screen_dirty_rect_extend 0x37A0F, projectile_engine 0x37CBD and the Hail Storm effect 0x38C40 write it (IDA
@@ -29,8 +30,8 @@ inline uint16_t *known_words() { static uint16_t w[4] = { 0, 0, 0, 0 }; return w
 
 /* the visual of a drawn los path (E2c-b1): nuvie draws the flight the original's 37CBD call itself draws as a second
  * ProjectileAnim (init.lua projectile); a one-shot token {from, stop} lets exactly that anim keep the state */
-struct Token { bool on; uint16_t tile, fx, fy; uint8_t n; uint16_t sx[3], sy[3]; };   // n ends (F2c: the triple's n rays)
-inline Token &token() { static Token t = { false, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 } }; return t; }
+struct Token { bool on; uint16_t tile, fx, fy; uint8_t n; uint16_t sx[3], sy[3]; bool shown; };   // n ends (F2c: the triple's n rays)
+inline Token &token() { static Token t = { false, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, false }; return t; }   // shown (plan 128): its pictures were on the screen
 
 inline void unknown() { state() = UNKNOWN; token().on = false; }
 
@@ -40,14 +41,16 @@ inline void unknown() { state() = UNKNOWN; token().on = false; }
 // sound: the steps ray 0 drew on (F2b; one ray: = steps). mode: 36E85's sound mode on them (5; flags & 4: 0x10 - F4).
 // dispatch: 0x3882F's 0x12C6C (tile != 0, !(flags & 2), !(flags & 8)). Every writer goes through begin() (no stale field).
 struct Flight {
+	Flight() : on(false), drawn(false), dispatch(false), mode(5), rev(0) {}
 	bool on, drawn, dispatch; uint16_t mode; std::vector<int32_t> steps, sound;
+	U6FlightPicture::Path path;   // plan 128: what its pictures are made of
 	int32_t rev;   // F11: 37CBD flag 1 - ray 0's sound is 36E85(local_256 - u, 5) (0x3831B); 0 = forward
 	void begin(bool drawn_, uint16_t flags) {
 		on = true; drawn = drawn_; dispatch = drawn_ && !(flags & 2) && !(flags & 8); mode = (flags & 4) ? 0x10 : 5; rev = 0;
-		steps.clear(); sound.clear();
+		steps.clear(); sound.clear(); path.on = false;
 	}
 };
-inline Flight &flight() { static Flight f = { false, false, false, 5, std::vector<int32_t>(), std::vector<int32_t>(), 0 }; return f; }
+inline Flight &flight() { static Flight f; return f; }
 
 /* ECBC / ECBE / ECC0 / ECC2 for BSS0 / RESET / KNOWN (false for UNKNOWN) */
 inline bool words(uint16_t out[4])
@@ -222,27 +225,30 @@ inline void drawn_path(int fx, int fy, int tx, int ty, int stop_x, int stop_y, u
 	default: state() = UNKNOWN; break;
 	}
 	f.sound = f.steps;
-	Token &t = token(); t.on = true; t.tile = tile; t.fx = (uint16_t)fx; t.fy = (uint16_t)fy; t.n = 1;
+	f.path.set(1, fx, fy, &tx, &ty, &stop_step, tile, 0, cx, cy);
+	Token &t = token(); t.on = true; t.shown = false; t.tile = tile; t.fx = (uint16_t)fx; t.fy = (uint16_t)fy; t.n = 1;
 	t.sx[0] = (uint16_t)stop_x; t.sy[0] = (uint16_t)stop_y;
 }
 
 /* [U6 orig] plan 109 §513 F2c: the visual of a drawn n-ray flight (the triple crossbow, U6ObjListBridge::attack_flight) */
 inline void rays_token(uint16_t tile, uint16_t fx, uint16_t fy, int n, const uint16_t *ex, const uint16_t *ey)
 {
-	Token &t = token(); t.on = n >= 1 && n <= 3; t.tile = tile; t.fx = fx; t.fy = fy; t.n = (uint8_t)n;
+	Token &t = token(); t.on = n >= 1 && n <= 3; t.shown = false; t.tile = tile; t.fx = fx; t.fy = fy; t.n = (uint8_t)n;
 	for(int i = 0; i < n && i < 3; ++i) { t.sx[i] = ex[i]; t.sy[i] = ey[i]; }
 }
 
-/* a ProjectileAnim of `tile` from (fx,fy) to `count` targets: the modelled flight's own visual (the same tile, start and
+/* true: the flight whose pictures were shown already (plan 128) - nothing to draw.
+ * a ProjectileAnim of `tile` from (fx,fy) to `count` targets: the modelled flight's own visual (the same tile, start and
  * ends in order) keeps the state, anything else is a drawing 37CBD-like nuvie does not model -> UNKNOWN */
-inline void projectile_visual(uint16_t tile, uint16_t fx, uint16_t fy, int count, const uint16_t *tx, const uint16_t *ty)
+inline bool projectile_visual(uint16_t tile, uint16_t fx, uint16_t fy, int count, const uint16_t *tx, const uint16_t *ty)
 {
 	Token &t = token();
 	bool same = t.on && count == t.n && t.tile == tile && t.fx == fx && t.fy == fy;
 	for(int i = 0; same && i < count; ++i) same = t.sx[i] == tx[i] && t.sy[i] == ty[i];
 	if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr, "U6DIRTY visual tile 0x%x targets %d %s\n", (unsigned)tile, count, same ? "kept" : "unknown");
-	if(same) { t.on = false; return; }
+	if(same) { t.on = false; return t.shown; }
 	unknown();
+	return false;
 }
 
 }

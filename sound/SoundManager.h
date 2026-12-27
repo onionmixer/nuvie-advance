@@ -75,7 +75,7 @@ public:
     bool isSoundPLaying(Audio::SoundHandle handle);
     // Takes ownership, waits for the program's length only; never pumps game callbacks or RNG. The device may still be
     // playing its end (a buffer or two) on return.
-    bool playU6AmbientProgram(U6AmbientPcm::Program *program);
+    bool playU6AmbientProgram(U6AmbientPcm::Program *program, bool hold = true);
 
     bool playSfx(uint16 sfx_id, bool async = false);
     bool playSfxMeanwhile(uint16 sfx_id); // plan 126 3-B: the caller's own wait lasts as long as the sound

@@ -695,7 +695,9 @@ function magic_wind_spell(spell_num, tile_num)
 
 	if loc == nil or (loc.x == caster.x and loc.y == caster.y) then return magic_no_effect() end
 
-	local hit_items = magic_wind(tile_num, caster, loc.x, loc.y)
+	-- (plan 128: with the model u6_flight_effects shows the flight)
+	local hit_items = {}
+	if not u6_flight_ready() then hit_items = magic_wind(tile_num, caster, loc.x, loc.y) end
 	if not current() then return false end
 	-- [U6 orig] plan 109 §513 F7: with the shadow model the joint 5-ray flight 0x38A7B itself (its steps, rect, EC1E / EBFE,
 	-- [U6 orig] in-flight effects: 36E85(u, 0x10), palette ticks, no 0x12C6C) and its list: every entry < 0x100 by the

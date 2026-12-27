@@ -580,7 +580,7 @@ TossAnim::TossAnim(Tile *tile, const MapCoord &start, const MapCoord &stop, uint
 {
     // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect - unless it is the visual
     // of the flight just modelled (F3: the cannonball, tile 0x18F, cannon -> the stop square: the token)
-    U6DirtyRect::projectile_visual(tile ? tile->tile_num : 0, start.x, start.y, 1, &stop.x, &stop.y);
+    u6_shown = U6DirtyRect::projectile_visual(tile ? tile->tile_num : 0, start.x, start.y, 1, &stop.x, &stop.y);
     tile_center = 0;
     actor_manager = Game::get_game()->get_actor_manager();
     obj_manager = Game::get_game()->get_obj_manager();
@@ -591,6 +591,7 @@ TossAnim::TossAnim(Tile *tile, const MapCoord &start, const MapCoord &stop, uint
 TossAnim::TossAnim(Obj *obj, uint16 degrees, const MapCoord &start, const MapCoord &stop, uint16 pixels_per_sec, uint8 stop_flags)
 {
     U6DirtyRect::unknown(); // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect
+    u6_shown = false;
     tile_center = 0;
     actor_manager = Game::get_game()->get_actor_manager();
     obj_manager = Game::get_game()->get_obj_manager();
@@ -765,7 +766,7 @@ bool TossAnim::update()
 
 void TossAnim::display()
 {
-	if(is_paused())
+	if(is_paused() || u6_shown)
 		return;
 
 	TileAnim::display();
@@ -774,6 +775,8 @@ void TossAnim::display()
 
 void ProjectileAnim::display()
 {
+	if(u6_shown)
+		return;
 	TileAnim::display();
 	u6_flight_square();
 }
@@ -791,6 +794,7 @@ void TileAnim::u6_flight_square()
 	}
 	map_window->u6_flight_rect(x0, y0, x1, y1);
 	map_window->u6_flight_over(x0, y0, x1, y1);
+	U6ObjListBridge::selftest_shot("old"); // (test only)
 }
 
 void TossAnim::hit_target()
@@ -835,6 +839,7 @@ uint32 TossAnim::update_position(uint32 max_move)
 {
     uint32 ms_passed = 0;
     uint32 fraction = divide_time(SDL_GetTicks(), last_move_time, &ms_passed);
+    if(u6_shown) fraction = 1;
 
     /* get number of moves(pixels) this fraction, and movement direction */
     uint32 moves_left = 0;
@@ -1155,7 +1160,7 @@ ProjectileAnim::ProjectileAnim(uint16 tileNum, MapCoord *start, vector<MapCoord>
         uint16 vx[3] = { 0, 0, 0 }, vy[3] = { 0, 0, 0 };
         const int vn = target.size() <= 3 ? (int)target.size() : -1;
         for(int i = 0; i < vn; ++i) { vx[i] = target[i].x; vy[i] = target[i].y; }
-        U6DirtyRect::projectile_visual(tileNum, start->x, start->y, vn, vx, vy);
+        u6_shown = U6DirtyRect::projectile_visual(tileNum, start->x, start->y, vn, vx, vy);
     }
     tile_num = tileNum; //382; // U6 FIREBALL_EFFECT
     src_tile_y_offset = src_y_offset;
@@ -1224,6 +1229,13 @@ void ProjectileAnim::start()
  * a blocked tile. Hit actors & volatile objects (powder kegs).
  */
 bool ProjectileAnim::update()
+{
+    bool more;
+    do more = u6_step(); while(u6_shown && running && !is_paused() && stopped_count < line.size());
+    return more;
+}
+
+bool ProjectileAnim::u6_step()
 {
     TileManager *tile_manager = map_window->get_tile_manager();
 	Map *map = Game::get_game()->get_game_map();

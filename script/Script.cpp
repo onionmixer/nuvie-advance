@@ -195,6 +195,8 @@ static int nscript_u6_spell_effects(lua_State *L);
 static int nscript_u6_armageddon(lua_State *L);
 static int nscript_u6_party_one(lua_State *L);
 static int nscript_u6_flight_effects(lua_State *L);
+static int nscript_u6_flight_ready(lua_State *L);
+static int nscript_u6_read_keeps_focus(lua_State *L);
 static int nscript_u6_spell_trap(lua_State *L);
 static int nscript_u6_spell_untrap(lua_State *L);
 static int nscript_u6_spell_enchant(lua_State *L);
@@ -1521,6 +1523,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_flight_effects);
    lua_setglobal(L, "u6_flight_effects");
+   lua_pushcfunction(L, nscript_u6_flight_ready);
+   lua_setglobal(L, "u6_flight_ready");
+   lua_pushcfunction(L, nscript_u6_read_keeps_focus);
+   lua_setglobal(L, "u6_read_keeps_focus");
 
    lua_pushcfunction(L, nscript_u6_spell_trap);
    lua_setglobal(L, "u6_spell_trap");
@@ -3428,6 +3434,21 @@ static int nscript_u6_flight_effects(lua_State *L)
    if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) { lua_pushboolean(L, true); return 1; }
    lua_pushboolean(L, U6ObjListBridge::get()->flight_effects(luaL_optstring(L, 1, "flight")));
    return 1;
+}
+
+/* u6_flight_ready(): the flight's pictures will come with u6_flight_effects (plan 128) - nothing to draw before */
+static int nscript_u6_flight_ready(lua_State *L)
+{
+   lua_pushboolean(L, Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->flight_ready());
+   return 1;
+}
+
+/* u6_read_keeps_focus(): Pickpocket's victim read puts ds:0492 back when it is over (0x2428F-0x24298; plan 128) */
+static int nscript_u6_read_keeps_focus(lua_State *L)
+{
+   Magic *magic = Game::get_game()->get_magic();
+   if(magic && Game::get_game()->get_game_type() == NUVIE_GAME_U6) magic->u6_read_keeps = !magic->u6_target_given();
+   return 0;
 }
 
 /* u6_spell_dispel_field(x, y, z): Dispel Field's search and deletion through the shadow model (plan 109i-42 §178,
@@ -6150,6 +6171,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"latent-clock")) { uint16 x,y; lua_pushboolean(L,g->get_map_window()->u6_latent_clock(x,y)); return 1; } // plan 116a (test only, read-only)
     else if(!strcmp(op,"save-dialog")) { g->get_event()->saveDialog(); return 0; } // plan 116a (test only): as ActionSaveDialog
     else if(!strcmp(op,"bar-show")) { g->get_command_bar()->Show(); return 0; } // plan 116 (test only): as Game.cpp 415 after the hook
+    else if(!strcmp(op,"frame-show")) { g->get_map_window()->Show(); g->get_gui()->force_full_redraw(); g->get_gui()->Display(); return 0; } // plan 128 (test only): what a frame of play leaves on the screen
+    else if(!strcmp(op,"map-press")) { MapWindow *w=g->get_map_window(); SDL_Rect a=w->GetRect(); w->select_target(a.x+(int)luaL_checkinteger(L,2),a.y+(int)luaL_checkinteger(L,3)); return 0; } // plan 128 (test only): a press that ends a read, its pixel in the window
     else if(!strcmp(op,"map-show")) { g->get_map_window()->Show(); return 0; } // plan 109 §513 R2b-2b3b-1f (test only): as Game.cpp 391 after the hook
     else if(!strcmp(op,"bg-show")) { g->get_background()->Show(); return 0; } // plan 109 §513 N12 (test only): as Game.cpp 388 after the hook
     else if(!strcmp(op,"console-hide")) { ConsoleHide(); return 0; } // plan 109 §513 N12 (test only): as Game.cpp 362 (the hook runs inside load_save, Game.cpp 351)
@@ -9887,6 +9910,14 @@ static int nscript_explosion_start(lua_State *L)
            const int ex=(sint16)plan.x[i],ey=(sint16)plan.y[i];
            ends.push_back(MapCoord(ex<0?0:ex>mx?mx:ex,ey<0?0:ey>my?my:ey,z));
        }
+   }
+   if(checked && active && b->flight_ready())   // [U6 orig] plan 128: the pictures come with the flight's effects
+   {
+       U6ExplosionFootprint::State current;
+       const bool good=b->explosion_footprint(gen,x,y,z,current,&plan,"explosion",tile_num);
+       lua_newtable(L);
+       if(good) { lua_newtable(L);lua_pushinteger(L,gen);lua_pushcclosure(L,nscript_u6_explosion_pairs,1);lua_setfield(L,-2,"__pairs");lua_setmetatable(L,-2); }
+       lua_pushboolean(L,good);return 2;
    }
    MapCoord start=checked && active?MapCoord(x,y,z):MapCoord(x,y);
    ExpEffect *effect = new ExpEffect(tile_num, start,checked,ends.empty()?NULL:&ends);
