@@ -228,6 +228,8 @@ function look_obj(obj)
    if rest == 1 then
       print("\n")
       return false
+   elseif rest == 3 then -- (plan 128: the original's window - the prompt brings its own line, after the turn)
+      return false
    elseif rest == 2 then
       return true
    end

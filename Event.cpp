@@ -1222,6 +1222,36 @@ bool Event::u6_map_pick_query(int x, int y, int z, int &rec, int &dark) {
   return ok && b->active() && b->generation() == gen;
 }
 
+/* [U6 orig] plan 128: 0x15747 asks only whether the picked square itself is shown (E567 / D7F5) - a thing whose right or lower
+ * neighbour square is black is picked all the same (nuvie's own test hides it) */
+bool Event::u6_pick_is_black(uint16 x, uint16 y, Obj *obj) {
+  return map_window->tile_is_black(x, y, game_type_u6() ? NULL : obj);
+}
+
+/* [U6 orig] plan 128: the pick takes the square's record whatever its tile (0x2B8E1); only Get and Use pass over a tile with
+ * flags3 & 0x10 (0x2FFA9). nuvie's map lookup leaves such a thing (a shadow ..) out for every command: the record when it is one,
+ * else what was found */
+Obj *Event::u6_pick_ignored(int x, int y, int z, Obj *found) {
+  int rec, dark;
+  if (!u6_map_pick_query(x, y, z, rec, dark) || rec < 0x100)
+    return found;
+  Obj *o = U6ObjListBridge::get()->record_obj(rec);
+  if (!o || !o->is_on_map() || o->x != x || o->y != y || o->z != z)
+    return found;
+  Tile *t = game->get_tile_manager()->get_original_tile(obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n);
+  return t && (t->flags3 & TILEFLAG_IGNORE) ? o : found;
+}
+
+/* [U6 orig] plan 128: with several men on one square the command's is the record 0x15747 gets from 0x2B8E1 (the square's list order, a
+ * dead one last) - nuvie's lookup (found) takes the lowest number. A picked thing or an unseen man leaves nuvie's own rules. */
+Actor *Event::u6_pick_man(int x, int y, int z, Actor *found) {
+  int rec, dark;
+  if (!found || map_window->get_interface() != INTERFACE_NORMAL || !u6_map_pick_query(x, y, z, rec, dark) || rec < 0 || rec >= 0x100 || rec == found->get_actor_num())
+    return found;
+  Actor *a = game->get_actor_manager()->get_actor((uint8) rec);
+  return a && a->is_visible() ? a : found;
+}
+
 bool Event::u6_map_pick_rec(int x, int y, int z) {
   int rec, dark;
   if (!u6_map_pick_query(x, y, z, rec, dark))
@@ -1292,7 +1322,8 @@ bool Event::select_direction(sint16 rel_x, sint16 rel_y) {
   input.use_square_valid = false;
   input.set_loc(MapCoord(rel_x, rel_y));
   // assumes mapwindow cursor is at the location
-  input.actor = map_window->get_actorAtCursor();
+  const MapCoord at = map_window->get_cursorCoord();
+  input.actor = u6_pick_man(at.x, at.y, at.z, map_window->get_actorAtCursor());
   input.obj = map_window->get_objAtCursor();
   endAction(); // mode = prev_mode
   doAction();
@@ -1369,7 +1400,7 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
     u6_set_pick(x, y); // [U6 orig] §220o: a map pick (0x15747: 0x15767 / 0x15778)
     u6_map_pick_rec(x, y, z); // [U6 orig] §244: and B6B3 (0x157D5 / 0x157DE)
     // assumes mapwindow cursor is at the location
-    input.actor = map_window->get_actorAtCursor();
+    input.actor = u6_pick_man(x, y, z, map_window->get_actorAtCursor());
     input.obj = map_window->get_objAtCursor();
     endAction(); // mode = prev_mode
   }
@@ -1917,17 +1948,20 @@ bool Event::attack() {
     }
     // [U6 orig] plan 109i-42 §247: 0x2D865:46-49 - a target other than the attacker with B6B3 < 0 (a black square) takes
     // B6B3 = 0x2B8E1(B6B1, B6AF, the attacker) before 0x2D13D
+    int struck = u6_r;
     if (u6_r < 0 && b->active() && b->idle_for_query()) {
       const unsigned g0 = b->generation();
       bool ok2 = false;
       int r2 = b->combat_obj_at(target.x, target.y, p, ok2);
       if (ok2 && b->active() && b->generation() == g0)
-        u6_pick_rec = r2;
+        struck = u6_pick_rec = r2;
     }
-    // the attack's own actor stays nuvie's choice (Lua actor_attack takes b6b3 itself, §147): another actor on a
-    // party member's square; the controlled actor's own square gives b6b3 = itself (pass above)
+    // plan 128: the one struck is the one named, a companion too (0x2D13D: EC9E = B6B3); the controlled actor's own square gives
+    // b6b3 = itself (pass above). Without such a record nuvie's choice: another actor on a party member's square
     if (u6_latched_off) // [U6 orig] W6-1b-6a-2d-2: the foe is the stale record (an actor here; an object through the Lua)
       actor = u6_r < 0x100 ? game->get_actor_manager()->get_actor((uint8) u6_r) : NULL;
+    else if (struck > 0 && struck < 0x100)
+      actor = game->get_actor_manager()->get_actor((uint8) struck);
     else if (actor && actor->is_in_party() && actor->get_alignment() == ACTOR_ALIGNMENT_GOOD) {
       Actor *a = game->get_actor_manager()->get_actor(actor->get_x(), actor->get_y(), actor->get_z(), true, actor);
       if (a)
@@ -2023,7 +2057,7 @@ bool Event::perform_get(Obj *obj, Obj *container_obj, Actor *actor) {
     if (!actor)
       actor = player->get_actor();
 
-    if (obj->is_on_map() && map_window->tile_is_black(obj->x, obj->y, obj)) {
+    if (obj->is_on_map() && u6_pick_is_black(obj->x, obj->y, obj)) {
       scroll->display_string("nothing");
     } else {
       scroll->display_string(obj_manager->look_obj(obj));
@@ -2144,7 +2178,7 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
       && (!owner.same() || (was_active && !owner.bridge->active())); };
   if (game->user_paused())
     return false;
-  if (!u6_use_latched && obj && obj->is_on_map() && map_window->tile_is_black(obj->x, obj->y, obj)) { // (W6-1b-6a-2c-4: not after the latch)
+  if (!u6_use_latched && obj && obj->is_on_map() && u6_pick_is_black(obj->x, obj->y, obj)) { // (W6-1b-6a-2c-4: not after the latch)
     Obj *bottom_obj = obj_manager->get_obj(obj->x, obj->y, obj->z, false);
     if (game->get_game_type() == NUVIE_GAME_U6 && bottom_obj->obj_n == OBJ_U6_SECRET_DOOR // hack for frame 2
         && !map_window->tile_is_black(obj->x, obj->y, bottom_obj))
@@ -2395,10 +2429,10 @@ bool Event::use(MapCoord coord) {
   }
 
   if (!map_window->tile_is_black(coord.x, coord.y)) {
-    Actor *actor = game->get_actor_manager()->get_actor(coord.x, coord.y, coord.z);
+    Actor *actor = u6_pick_man(coord.x, coord.y, coord.z, game->get_actor_manager()->get_actor(coord.x, coord.y, coord.z));
     Obj *obj = map_window->get_objAtCoord(coord, OBJ_SEARCH_TOP, OBJ_EXCLUDE_IGNORED, true);
 
-    if (obj && obj->is_on_map() && map_window->tile_is_black(obj->x, obj->y, obj)) {
+    if (obj && obj->is_on_map() && u6_pick_is_black(obj->x, obj->y, obj)) {
       Obj *bottom_obj = obj_manager->get_obj(obj->x, obj->y, obj->z, false);
       if (game->get_game_type() == NUVIE_GAME_U6 && bottom_obj->obj_n == OBJ_U6_SECRET_DOOR // hack for frame 2
           && !map_window->tile_is_black(obj->x, obj->y, bottom_obj))
@@ -2487,7 +2521,10 @@ bool Event::look(Obj *obj) {
     	  new TextEffect(obj_manager->look_obj(obj, true), MapCoord((obj->x - map_window->get_cur_x())*16,(obj->y-map_window->get_cur_y())*16,obj->z));
       }*/
     if (game->get_script()->call_look_obj(obj) == false) {
-      scroll->display_prompt();
+      if (scroll->u6_window_style())
+        scroll->command_prompt(); // [U6 orig] plan 128: 0x145FD - the others' turns after a text read too, then the prompt
+      else
+        scroll->display_prompt();
       return false;
     }
   }
@@ -2841,11 +2878,14 @@ bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Ac
     z = map_window->get_cursorCoord().z;
     obj = map_window->get_objAtCursor();
     actor = map_window->get_actorAtCursor();
-  }
+    if (mode == LOOK_MODE && input.u6_map_pick)
+      obj = u6_pick_ignored(x, y, z, obj);
+    actor = u6_pick_man(x, y, z, actor);
+  } // (a held click's two were picked at the press: MapWindow::MouseDown)
 
-  if (obj && obj->is_on_map() && ((obj->status & OBJ_STATUS_INVISIBLE) || map_window->tile_is_black(x, y, obj))) {
+  if (obj && obj->is_on_map() && ((obj->status & OBJ_STATUS_INVISIBLE) || u6_pick_is_black(x, y, obj))) {
     Obj *bottom_obj = obj_manager->get_obj(x, y, z, false);
-    if (game->get_game_type() == NUVIE_GAME_U6 && bottom_obj->obj_n == OBJ_U6_SECRET_DOOR // hack for frame 2
+    if (game->get_game_type() == NUVIE_GAME_U6 && bottom_obj && bottom_obj->obj_n == OBJ_U6_SECRET_DOOR // hack for frame 2
         && !map_window->tile_is_black(x, y, bottom_obj))
       obj = bottom_obj;
     else
@@ -2859,7 +2899,7 @@ bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Ac
   else if (actor && actor->is_visible())
     display_prompt = !look(actor);
   else if (obj) {
-    const MapCoord at = delayed ? map_window->get_cursorCoord() : MapCoord(x, y, z); // (a held click's x, y are the thing's own square)
+    const MapCoord at(x, y, z); // (a held click's too: the pressed square)
     u6_look_at = at;
     if (game_type_u6() && obj->is_on_map()) {
       // [U6 orig] plan 124: 0x305A1-0x305F4 - the second half of a wide sign (tiles 0x4DC / 0x4DD): the first thing of the square above /
@@ -3179,7 +3219,7 @@ bool Event::u6_objs_support_at(uint16 x, uint16 y, uint8 z) {
 bool Event::u6_move_dest_passable(uint16 x, uint16 y, uint8 z) {
   if (!push_actor && !push_obj) // [U6 orig] plan 114c: record -1, its word ds:3546
     return U6ObjListBridge::get()->no_slot_can_move(x, y) == 1 || u6_objs_support_at(x, y, z);
-  if (U6Actor::u6_can_place(push_actor, push_actor ? NULL : push_obj, x, y, z, false))
+  if (U6Actor::u6_can_place(push_actor, push_actor ? NULL : push_obj, x, y, z, false, true)) // (plan 128: ds:17B2 is 1 - over another member)
     return true;
   return u6_objs_support_at(x, y, z);
 }
@@ -3203,10 +3243,9 @@ bool Event::u6_move_dest_blocked(MapCoord from, uint8 dir) {
   uint16 mask = (from.z == 0) ? 0x3FF : 0xFF;
   if (!u6_move_dest_passable((from.x + u6_dir_dx[dir + 1]) & mask, (from.y + u6_dir_dy[dir + 1]) & mask, from.z))
     return true;
-  if (dir & 1) {
-    bool a = u6_move_dest_passable((from.x + u6_dir_dx[dir]) & mask, (from.y + u6_dir_dy[dir]) & mask, from.z);
-    bool b = u6_move_dest_passable((from.x + u6_dir_dx[dir + 2]) & mask, (from.y + u6_dir_dy[dir + 2]) & mask, from.z);
-    if (!a && !b)
+  if (dir & 1) { // (plan 128: the second one is asked only when the first is refused - the question reads the map, ds:B784..)
+    if (!u6_move_dest_passable((from.x + u6_dir_dx[dir]) & mask, (from.y + u6_dir_dy[dir]) & mask, from.z)
+        && !u6_move_dest_passable((from.x + u6_dir_dx[dir + 2]) & mask, (from.y + u6_dir_dy[dir + 2]) & mask, from.z))
       return true;
   }
   return false;
@@ -4524,9 +4563,9 @@ Obj *Event::u6_get_select(MapCoord coord) {
   TileManager *tm = game->get_tile_manager();
   // selection (0x30FA1-0x30FEC, 0x2FFA9)
   Obj *r = NULL;
-  Actor *a = game->get_actor_manager()->get_actor(coord.x, coord.y, coord.z);
+  Actor *a = u6_pick_man(coord.x, coord.y, coord.z, game->get_actor_manager()->get_actor(coord.x, coord.y, coord.z));
   if (a && a->is_visible())
-    r = u6_get_under(obj_manager, tm, coord.x, coord.y, coord.z, NULL);
+    r = u6_get_under(obj_manager, tm, a->get_x(), a->get_y(), a->get_z(), NULL); // [U6 orig] plan 128: 0x2FFA9 looks on the picked man's own square
   else {
     r = obj_manager->get_obj(coord.x, coord.y, coord.z, OBJ_SEARCH_TOP, OBJ_INCLUDE_IGNORED);
     if (r && u6_tile_ignored(obj_manager, tm, r))
@@ -5191,14 +5230,14 @@ bool Event::pushFrom(MapCoord target) {
 
   map_window->set_show_use_cursor(false);
   if (from.x != target.x || from.y != target.y) {
-    push_obj = obj_manager->get_obj(target.x, target.y, from.z);
+    push_obj = u6_pick_ignored(target.x, target.y, from.z, obj_manager->get_obj(target.x, target.y, from.z));
   }
-  push_actor = actor_manager->get_actor(target.x, target.y, from.z);
+  push_actor = u6_pick_man(target.x, target.y, from.z, actor_manager->get_actor(target.x, target.y, from.z));
   // [U6 orig] plan 109i-42 §220l: Move 0x3151B with no record picked (B6B3 0xFFFF; 0x15747 picks none on an unseen square)
   // prints "%s\n" (ds:1D6D) with "nothing" (ds:0DE6 -> ds:1420) - no period
   const char *u6_nothing = (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL)
                            ? "nothing\n" : "nothing.\n";
-  if (map_window->tile_is_black(target.x, target.y, push_obj)) {
+  if (u6_pick_is_black(target.x, target.y, push_obj)) {
     scroll->display_string(u6_nothing);
     endAction(true);
     return false;
@@ -7955,7 +7994,10 @@ void Event::alt_code(const char *cs) {
           scroll->display_string("\n<nat uail abord wip!>\n");
         else
           display_not_aboard_vehicle();
-        scroll->display_prompt();
+        if (scroll->u6_window_style())
+          scroll->command_prompt(); // [U6 orig] plan 128: 0x14516 -> 0x145DD, the others' turns after a refusal too
+        else
+          scroll->display_prompt();
         active_alt_code = 0;
       } else {
         if (game->get_game_type() == NUVIE_GAME_U6)
@@ -10162,9 +10204,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       u6_face_cursor();
     if (input.type == EVENTINPUT_OBJECT && input.obj && (!input.obj->is_on_map()
         || (!(input.obj->status & OBJ_STATUS_INVISIBLE)
-            && !map_window->tile_is_black(input.obj->x,
-                                          input.obj->y,
-                                          input.obj)))) {   // look() returns false if prompt was already printed
+            && !u6_pick_is_black(input.obj->x, input.obj->y, input.obj)))) {   // look() returns false if prompt was already printed
       u6_look_at = MapCoord(input.obj->x, input.obj->y, input.obj->z);
       bool prompt_in_endAction = look(input.obj);
       if (prompt_in_endAction && game_type_u6() && input.obj->is_on_map())

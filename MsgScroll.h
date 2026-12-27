@@ -147,7 +147,6 @@ protected:
  bool u6_break_explicit = false; // plan 109 §513 W6-1b-6b-4a: the page break is a '*' wait (not an automatic one)
 
  uint16 cursor_wait;
- bool u6_window_style(); // plan 126: the original's text window (U6, original style)
  uint32 u6_shown_lines(uint32 &from); // plan 126: the first line of msg_buf on the window -> the number of lines that may be shown
 
  uint16 scrollback_height;
@@ -198,6 +197,7 @@ private:
 
 
  public:
+ bool u6_window_style(); // plan 126: the original's text window (U6, original style)
  struct U6Mark { MsgLine *line; uint32 col; int filled; }; // plan 125: a cell of the scroll (the line only compared)
  U6Mark u6_mark();
  bool u6_erase_to(const U6Mark &mark);

@@ -237,7 +237,7 @@ bool Magic::start_new_spell()
   // [U6 orig] readied." ds:1701), then the no-magic timer (objlist 0x1C10, timer 13: "No magic at this
   // [U6 orig] time!" ds:166B), then the spell table ("No spells in the spellbook!" ds:1683).
   if (spellbook_obj == NULL)
-    event->scroll->display_string("\nNo spellbook is readied.\n");
+    event->scroll->display_string("No spellbook is readied.\n");
   else if (Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) > 0 && !Game::get_game()->has_unlimited_casting())
   {
 	  event->scroll->display_string("No magic at this time!\n");
@@ -744,6 +744,8 @@ void Magic::display_spell_incantation(uint8 index)
 
 void Magic::show_spell_description(uint8 index)
 {
+	if(event->scroll->u6_window_style())
+		event->scroll->display_string("\n\n"); // [U6 orig] plan 128: 0x307D8, ds:1D7D before the name
 	event->scroll->display_string(U6ObjListBridge::get()->spell_text(index, spell[index]->name));
 	event->scroll->display_string("-");
 	display_spell_incantation(index);
@@ -752,10 +754,11 @@ void Magic::show_spell_description(uint8 index)
 
 void Magic::display_ingredients(uint8 index)
 {
-	event->scroll->display_string("\nIngredients:\n");
+	const bool win = event->scroll->u6_window_style(); // [U6 orig] plan 128: ds:1E91 / 1EA1 / 1EA7, no blank line of its own at the end
+	event->scroll->display_string(win ? "\nIngredients: \n" : "\nIngredients:\n");
 	if(spell[index]->reagents == 0)
 	{
-		event->scroll->display_string("None\n\n");
+		event->scroll->display_string(win ? "None\n" : "None\n\n");
 		return;
 	}
 	string list;
@@ -767,7 +770,8 @@ void Magic::display_ingredients(uint8 index)
 			list += "\n";
 		}
 	}
-	list += "\n";
+	if(!win)
+		list += "\n";
 	event->scroll->set_discard_whitespace(false);
 	event->scroll->display_string(list);
 	event->scroll->set_discard_whitespace(true);

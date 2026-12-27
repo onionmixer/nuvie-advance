@@ -1595,6 +1595,13 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
 		return
 	end
    
+   -- [U6 orig] plan 128: the player's EC9E is B6B3, the square's record whatever its tile (0x15747; a black square: 0x2D865:46-49)
+   -- [U6 orig] - map_get_obj leaves out a shadow and the like (flags3 & 0x10), which the original hits as any thing (0x2CD10)
+   local thing_raw = nil
+   if foe == nil and from_player == true and u6_shadow_active() then
+      local owner, compat, raw = u6_combat_obj_at(target_x, target_y, attacker, true)
+      if compat == false and owner ~= nil and owner.luatype ~= "actor" then foe, thing_raw = owner, raw end
+   end
    if foe == nil then
       foe = map_get_obj(target_x, target_y, target_z);
    end
@@ -1775,6 +1782,8 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
       -- [U6 orig] good party members): then the spend keeps its end-square guess rather than mixing two targets.
       if from_player == true and latched_raw ~= nil then
          ec9e_set, ec9e_raw = true, latched_raw   -- (W6-1b-6a-2d-2: the stale B6B3 as the first EC9E)
+      elseif thing_raw ~= nil then
+         ec9e_set, ec9e_raw = true, thing_raw     -- (plan 128: the thing's own record)
       elseif from_player == true then
          local owner, first_compat, first_raw = u6_combat_obj_at(target_x, target_y, attacker, true)
          if first_compat == false and ((owner == nil and foe == nil)

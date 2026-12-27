@@ -6,7 +6,7 @@
  *   object (0x300C1), r's tile is not damaging (flags1 & 8, 0x300F4) and r is not 0x39 (0x30101); then
  *   "Searching here, you find " and: the secret door 0x14E with an even frame turns odd ("a secret door"); otherwise an
  *   "ignore" tile (flags3 & 0x10) is replaced by the first record covering its square that is neither r, nor ignored,
- *   nor an actor (0x2FFA9; none: the original reads record -1 - undefined here), a closed chest / crate / barrel
+ *   nor an actor (0x2FFA9; none: record -1, which holds nothing - plan 128), a closed chest / crate / barrel
  *   (0x62 / 0xC0 / 0xBA with a frame) or 0x39 gives nothing (0x2FF63), and else each direct child but 0x150 / 0x151
  *   (0x19D00 / 0x19D59) in turn is relocated to r's square (0x30215: 0x1B26F(ds:2C5A, Y(r), X(r), c)) and the selected
  *   actor is put again on its own square (0x30227), the next child being taken from the start each time. A child the
@@ -105,7 +105,15 @@ inline int begin(State &s, int y, int x, int r, int z, int *lx, int *ly)
     if(s.flags3[tile_of(s, r)] & 0x10)
     {
         r = cover(s, r, z);
-        if(r < 0) { s.undefined = true; return -1; }                    // 0x30198: record -1 read
+        // plan 128: none under it (a shadow on the bare floor) - record -1 is read: its type word ds:3546, a segment (54A9 in the
+        // reference environment) is no closed thing (0x2FF63), and its first child (0x19D00) next[-1] = ds:BDD8 would need the
+        // parent word FFFF (BDD8 itself -1: ds:6825's word, 1E00): no child, "nothing."
+        if(r < 0)
+        {
+            const int c = m.bdd8;
+            if(c >= U6ObjList::N || (c >= 0 && (m.flags[c] & 0x18) != 0 && m.parent(c) == -1)) s.undefined = true;
+            return -1;
+        }
     }
     if(closed(m, r))
         return -1;

@@ -4640,6 +4640,7 @@ int U6UseCode::u6_look_rest(Obj *obj)
     const bool moved = game->get_event()->u6_look_first != NULL; // (the picked thing's type, a sign's, decides the list and the time)
     if(!moved && t == OBJ_U6_SPELLBOOK && game->get_event()->u6_spellbook_opens(obj))
     {
+        if(scroll->u6_window_style()) return 3;            // [U6 orig] plan 128: 0x307B0 opens the list on the unfinished line
         scroll->display_string("\n");
         return 1;
     }
@@ -4686,7 +4687,7 @@ int U6UseCode::u6_look_rest(Obj *obj)
         scrolled |= u6_read_text(texts[i].first, texts[i].second);
     if(scrolled)
         scroll->display_string(texts.empty() ? "\n" : "\n\t"); // '\t' = auto break off.
-    return texts.empty() ? 2 : 1;
+    return texts.empty() ? 2 : scroll->u6_window_style() ? 3 : 1; // (3, plan 128: 0x14627's own "\n" comes with the prompt, after the turn)
 }
 
 

@@ -3081,7 +3081,8 @@ GUI_status MapWindow::MouseDelayed(int x, int y, int button)
         press.take(u6_gesture_px, u6_gesture_py);
         event->u6_face_cursor(); // [U6 orig] 0x302F7's turn, by the press pixel (plan 102b)
     }
-    event->lookAtCursor(true, original_obj_loc.x, original_obj_loc.y, original_obj_loc.z, look_obj, look_actor);
+    const MapCoord &at = game->get_game_type() == NUVIE_GAME_U6 ? u6_look_loc : original_obj_loc;
+    event->lookAtCursor(true, at.x, at.y, at.z, look_obj, look_actor);
     look_obj = NULL; look_actor = NULL;
 
     return(MouseUp(x, y, button)); // do MouseUp so selected_obj is cleared
@@ -3226,9 +3227,11 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 			if(look_on_left_click && !event->cursor_mode) // need to preserve location because of click delay
 			{
 				looking = true;
-				original_obj_loc = MapCoord(wx,wy ,cur_level);
-				look_actor = actor_manager->get_actor(wx , wy, cur_level);
+				original_obj_loc = u6_look_loc = MapCoord(wx,wy ,cur_level);
+				look_actor = event->u6_pick_man(wx, wy, cur_level, actor_manager->get_actor(wx , wy, cur_level));
 				look_obj = obj_manager->get_obj(wx , wy, cur_level);
+				if(game->get_game_type() == NUVIE_GAME_U6)
+					look_obj = event->u6_pick_ignored(wx, wy, cur_level, look_obj);
 				moveCursor(WRAP_VIEWP(cur_x,wx,map_width), wy - cur_y);
 			}
 				wait_for_mousedown(button);

@@ -329,6 +329,7 @@ class MapWindow: public GUI_Widget
  bool blocked_by_wall(Actor *actor, Obj *obj);
  void display_move_text(Actor *target_actor, Obj *obj);
  MapCoord original_obj_loc;
+ MapCoord u6_look_loc; // plan 128: the pressed square of a held left click (original_obj_loc may become the thing's own)
 
  void updateBlacking();
  void updateAmbience();

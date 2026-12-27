@@ -3933,8 +3933,8 @@ static int nscript_u6_sched_live(lua_State *L)
    lua_pushboolean(L, ok && b->active()); return 1;
 }
 
-/* [U6 orig] plan 109 S8b: u6_model_active() -> whether the original list model follows this game (production, unlike
- * the self-test u6_shadow_active); u6_city_alarm() -> 0x2CAFE (Event::u6_city_alarm) with the model active, true when run */
+/* [U6 orig] plan 109 S8b: u6_model_active() -> whether the original list model follows this game (u6_shadow_active() is
+ * the same, plan 128); u6_city_alarm() -> 0x2CAFE (Event::u6_city_alarm) with the model active, true when run */
 static int nscript_u6_model_active(lua_State *L)
 {
 	lua_pushboolean(L, Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active());
@@ -4460,10 +4460,7 @@ static int nscript_u6_redraw_1df45(lua_State *L)
 
 static int nscript_u6_shadow_active(lua_State *L)
 {
-	if(getenv("U6_SELFTEST") == NULL)
-		return 0;
-	lua_pushboolean(L, U6ObjListBridge::get()->active());
-	return 1;
+	return nscript_u6_model_active(L); // plan 128: it answered in the tests only - the scripts' branches on it were off in a real game
 }
 
 /* [U6 orig] plan 109i-42 §81: u6_full_redraw(set_0340) - 0x39231, the full redraw of the Avatar's death (0x2A86A, which

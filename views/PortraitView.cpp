@@ -336,7 +336,7 @@ GUI_status PortraitView::u6_end_frame()
         return(GUI_YUM);
       }
     Game::get_game()->get_event()->clear_alt_code(); // (a partial Alt code does not outlive the wait)
-    Game::get_game()->get_scroll()->message("\n");
+    Game::get_game()->get_scroll()->command_prompt(); // (plan 128: 0x142CA..0x145FD - the others' turns come after a Look at an actor too)
     set_waiting(false);
     return(GUI_YUM);
 }

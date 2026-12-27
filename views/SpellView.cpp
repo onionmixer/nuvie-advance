@@ -1379,7 +1379,10 @@ void SpellView::update_buttons()
 void SpellView::close_look()
 {
 	Game::get_game()->get_event()->set_looking_at_spellbook(false);
-	Game::get_game()->get_scroll()->display_prompt();
+	if(Game::get_game()->get_scroll()->u6_window_style())
+		Game::get_game()->get_scroll()->command_prompt(); // [U6 orig] plan 128: 0x145FD - the others' turns, then the prompt
+	else
+		Game::get_game()->get_scroll()->display_prompt();
 	if(!Game::get_game()->get_event()->u6_spellbook_look_end()) // [U6 orig] plan 109 §513 3e: 0x302F7:172-175
 		Game::get_game()->get_view_manager()->close_spell_mode();
 	Game::get_game()->get_event()->endAction();

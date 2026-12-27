@@ -1042,7 +1042,8 @@ bool ObjManager::can_get_obj(Obj *obj)
 
 	float weight = get_obj_weight(obj, OBJ_WEIGHT_EXCLUDE_CONTAINER_ITEMS,OBJ_WEIGHT_DONT_SCALE, OBJ_WEIGHT_EXCLUDE_QTY);
 	if((weight != 0 && weight != 255 && has_toptile(obj) == false
-	    && (!obj->is_on_map() || !Game::get_game()->get_map_window()->tile_is_black(obj->x, obj->y, obj)))
+	    && (!obj->is_on_map() || !Game::get_game()->get_map_window()->tile_is_black(obj->x, obj->y,
+	        Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? NULL : obj))) // [U6 orig] plan 128: the square alone (0x15747)
 	    || Game::get_game()->using_hackmove())
 		return true;
 

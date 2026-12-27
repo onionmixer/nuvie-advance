@@ -1461,8 +1461,9 @@ bool u6_fill_query(U6CanMoveTo::Query &q, uint16 new_x, uint16 new_y, uint16 new
  * a hatched actor, or a hatched object (o, record >= 0x100: default type flags 0x6000). The original reads
  * the global 3F004 (avoid danger) left by whatever moved last. The default keeps "avoid" (plan 28 §10.7) for the other
  * callers; the egg placement passes the original's 0 - only the walks 0x29046 / 0x291E0 set 3F004 and both clear it
- * before they return (plan 109i-42 §114-j). */
-bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z, bool avoid_danger)
+ * before they return (plan 109i-42 §114-j). swap_ok (plan 128): ds:17B2, 1 but while a walk runs - the Move command's: a member
+ * goes over another one who is awake and not the leader. A thing's status byte is the one at ds:9FAB + its record. */
+bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z, bool avoid_danger, bool swap_ok)
 {
  NuvieU6Tiles tiles;
  U6CanMoveTo::Query q;
@@ -1475,10 +1476,14 @@ bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z, bool a
    // m.idx < 0x100 door rule false). With 0x100 here every map object was skipped and none blocked a pushed or
    // dropped object (plan 28 21.7 row 11).
    U6CanMoveTo::Mover m = { 0x7FFF, o->obj_n, o->frame_n, (int16_t)o->x, (int16_t)o->y, 0, o->quality };
+   U6ObjListBridge *b = U6ObjListBridge::get();
+   const int r = swap_ok && b->active() ? b->obj_record(o) : -1;
+   if(r >= 0x100)
+     m.status = b->ds_get(0x9FAB + r);
    q.mover = m;
  }
  q.avoid_danger = avoid_danger;
- q.swap_ok = false;
+ q.swap_ok = swap_ok;
  if(!u6_fill_query(q, x, y, z, a, o, true)) return false;
  return U6CanMoveTo::can_move_to(tiles, q).result != 0;
 }
