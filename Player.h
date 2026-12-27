@@ -194,7 +194,7 @@ class Player
  void repairShip();
 
  uint32 get_walk_delay();
- bool check_walk_delay();
+ bool check_walk_delay(bool now = false);
 
  bool weapon_can_hit(uint16 x, uint16 y);
  void attack_select_init(bool use_attack_text = true, bool u6_shared_cursor = false);

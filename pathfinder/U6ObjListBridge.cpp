@@ -14361,7 +14361,7 @@ void U6ObjListBridge::body_restore()
 /* [U6 orig] plan 113o: step_formation with ds:8E50 past 16 - the roster's numbers are read from the bytes as they are at each turn
  * (U6Gather::formation_past), so any actor of the leader's level with worktype 1 can take part. Nothing goes to nuvie's own
  * formation here: what is not translated is a named stop. Of the numbers the run read, only what changed is taken over. */
-int U6ObjListBridge::step_formation_past(Actor *anchor)
+int U6ObjListBridge::step_formation_past(Actor *anchor, bool teleport)
 {
     Game *game = Game::get_game();
     Party *party = game->get_party();
@@ -14408,7 +14408,7 @@ int U6ObjListBridge::step_formation_past(Actor *anchor)
         GatherScope scope(this, x, live);
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
         x->dat06e6 = step_damage_suppressed() ? 0 : 1;
-        U6Gather::formation(gr.g, a0, 0);
+        U6Gather::formation(gr.g, a0, teleport ? 1 : 0);
         scope.restore();
         if(!gr.hz_why.empty())
             why = "step formation: " + gr.hz_why;
@@ -14490,7 +14490,7 @@ int U6ObjListBridge::step_formation_past(Actor *anchor)
  * aboard, inside a command or transaction, with a rider (a corpser-held member: 0x26D19, §126), a body-part
  * type or a type other than the humans, the gargoyle 0x16B, the mouse 0x162 (§253) and a rider, or when a record is not
  * where nuvie has its actor. */
-int U6ObjListBridge::step_formation(Actor *anchor)
+int U6ObjListBridge::step_formation(Actor *anchor, bool teleport)
 try
 {
     if(shadow && anchor && Game::get_game()->get_party()->u6_count() > 16)
@@ -14498,7 +14498,7 @@ try
         if(cmd_on || !txns.empty()) { stop("step formation: inside another operation (more than 16 in the party)"); return 0; }
         if(Game::get_game()->get_player()->u6_aboard()) return 1;   // 0x26F0B
         if(anchor != Game::get_game()->get_player()->get_actor()) { stop("step formation: not the selected actor (more than 16 in the party)"); return 0; }
-        return step_formation_past(anchor);
+        return step_formation_past(anchor, teleport);
     }
     if(!shadow || cmd_on || !txns.empty() || !anchor)
         return -1;
@@ -14624,7 +14624,7 @@ try
         GatherScope scope(this, x, live);
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
         x->dat06e6 = step_damage_suppressed() ? 0 : 1;   // [U6 orig] 06E6: the relocations' MF bit 3 and 0x12F9B
-        U6Gather::formation(gr.g, a0, 0);
+        U6Gather::formation(gr.g, a0, teleport ? 1 : 0);
         scope.restore();
         if(!gr.hz_why.empty())
             why = "step formation: " + gr.hz_why;
@@ -17011,6 +17011,7 @@ int U6ObjListBridge::ds_get(int a)
     if(a == 0x8E50) return party->u6_count();
     if(a == 0x3543) return (uint8)Game::get_game()->get_player()->u6_cast_caster;
     if(a == 0x338 || a == 0x339) return (idle_counter >> (8 * (a - 0x338))) & 0xFF;   // plan 113m
+    if(a == 0x33E || a == 0x33F) return (idle_enable >> (8 * (a - 0x33E))) & 0xFF;     // plan 126
     if(a >= 0x3416 && a < 0x342F) return ds3416[a - 0x3416];
     ref_init();
     for(int p = 0; p < TP_N; p++)
@@ -21922,8 +21923,7 @@ bool U6ObjListBridge::rest_tick(bool palette)
 {
     if(!shadow)
         return false;
-    if(palette) palette_tick();
-    idle_enable = 1;
+    if(palette) { palette_tick(); idle_enable = 1; }     // [U6 orig] plan 126 G17: 0x3A5E0, 0x3A714; the end 0x3A896 writes no 033E
     struct Phase {
         U6ObjListBridge *b; unsigned &depth;
         Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }

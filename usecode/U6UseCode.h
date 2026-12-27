@@ -167,6 +167,7 @@ class U6UseCode: public UseCode, public CallBack
  bool u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8 *z);
  bool u6_vehicle_out_of_range(Obj *obj);
  bool u6_use_ghost_vehicle(Obj *obj);       // plan 109 §474: 0x34919 -> 0x2722E(0) on the ghost record 0
+ void u6_board_view(); // plan 126 G16
  bool u6_board_written_out_vehicle();       // plan 109 §512: 0x2722E's tail on a vehicle record its walk wrote out
  bool u6_step_handler(Actor *selected); // [U6 orig] plan 109i-42-2b-2: 0x275BD after a step
  bool u6_vehicle_switch(Obj *target);

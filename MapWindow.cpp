@@ -872,6 +872,7 @@ void MapWindow::update()
 			sdl_event.type = SDL_KEYDOWN;
 			sdl_event.key.keysym.sym = key;
 			sdl_event.key.keysym.mod = KMOD_NONE;
+			sdl_event.key.repeat = 1; // plan 126: (the stick held: paced)
 			if(GUI::get_gui()->HandleEvent(&sdl_event) == GUI_PASS)
 				event->handleEvent(&sdl_event);
 		}

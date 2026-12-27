@@ -161,8 +161,7 @@ protected:
  virtual bool save(NuvieIO *objlist);
 
  // Basic methods
- void follow(sint8 rel_x, sint8 rel_y, Actor *anchor = NULL); // follow in direction leader moved (U6: anchor = the actor that stepped)
- void u6_follow_idle(); // U6: the bookkeeping part of follow() without any movement (pass turn)
+ void follow(sint8 rel_x, sint8 rel_y, Actor *anchor = NULL, bool teleport = false); // follow in direction leader moved (U6: anchor = the actor that stepped)
  void u6_formation_after_teleport(Actor *anchor = NULL); // U6: original 0x185BE - formation x5 (teleport mode), mpts = dex
                                                         // (plan 109 §496: an anchor - roster slot 0 - runs it as 0x185BE does)
  bool u6_formation_step(bool teleport); // U6: one formation update without movement-point cost

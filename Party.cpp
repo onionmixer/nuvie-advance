@@ -875,7 +875,8 @@ MapCoord Party::get_formation_coords(uint8 m)
 
 /* Update the actual locations of the party actors on the map, so that they are
  * in the proper formation. */
-void Party::follow(sint8 rel_x, sint8 rel_y, Actor *anchor)
+// teleport: [U6 orig] 0x26F03's mode - 0 after a step (0x2787E), 1 at the end of Pass (0x1442D, plan 126)
+void Party::follow(sint8 rel_x, sint8 rel_y, Actor *anchor, bool teleport)
 {
 #if _MSC_VER >= 1300
 	bool *try_again = (bool*)alloca( sizeof(bool) * get_party_max() );
@@ -910,8 +911,8 @@ void Party::follow(sint8 rel_x, sint8 rel_y, Actor *anchor)
         unsigned generation = bridge->generation();
         // [U6 orig] plan 109i-42 §124: with the shadow list the formation runs on the model (a death inside it as 0x26F03);
         // nuvie's native formation only when the model is not used for it
-        if(!anchor || bridge->step_formation(anchor) < 0)
-            pathfinder->u6_follow(false, true, true, anchor);
+        if(!anchor || bridge->step_formation(anchor, teleport) < 0)
+            pathfinder->u6_follow(teleport, true, true, anchor);
         // plan 109i-42 §120: a reset inside the formation (a hazard's Lua) may have replaced the world - no suffix on it
         if(bridge->generation() != generation)
         {
@@ -967,25 +968,6 @@ void Party::follow(sint8 rel_x, sint8 rel_y, Actor *anchor)
     defer_removing_dead_members = false;
 
     //remove party members that died during follow routine.
-    for(int p=get_party_size()-1; p>=0;p--)
-    {
-        Actor *a = get_actor(p);
-        if(a->is_alive() == false && p != 0 && !u6_dead_keeps(a))   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
-        	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
-    }
-}
-
-/* [U6 orig] The original never rearranges the party when the leader passes a turn (party_formation
- * is only called from player_move 0x2787E and party_teleport 0x185BE). Keep follow()'s dead-member removal
- * without moving anyone. [U6 orig] no worktype writes either (plan 109i-42 ds2CC4 residual a): a pass leaves
- * every worktype - a charmed member's, the combat entry's WT 2 - as it is. */
-void Party::u6_follow_idle()
-{
-    sint8 leader = get_leader();
-    if(leader <= -1)
-        return;
-    if(is_in_combat_mode())
-        return;
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);

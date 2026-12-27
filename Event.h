@@ -738,6 +738,7 @@ friend class Magic; // FIXME
  bool u6_rest_guard_read = false;
  bool u6_rest_guard_live();
  void u6_rest_guard_close();
+  bool u6_rest_guard_screen(); // plan 126 G17: 0x3A3CD
  void u6_rest_guard_return(uint16 code);
  void u6_rest_guard_map_pick(const MapCoord &loc);
  bool u6_rest_focus2 = false; // S14b-3: 0x3A1DD's 0492 at the Rest start was 2
@@ -752,6 +753,7 @@ friend class Magic; // FIXME
  bool u6_command_read_ready();
  void u6_prompt_flush();
  bool u6_prompt_hold(); bool u6_turn_wait(); bool u6_press_waits();
+  bool u6_bare_update; // plan 126 (test only): update() called alone, no frame around it - no turns to wait for
  int u6_lv_area = -1, u6_lv_loc = -1, u6_lv_rec = -1, u6_lv_px = -1, u6_lv_py = -1; Obj *u6_lv_obj = NULL; bool u6_lv_ok = false;
  void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); u6_oob_icon_restore(); }
  void u6_oob_icon_restore(bool need_shown = true); // plan 109 §513 W6-1b-2b-1: 0x16125(0)'s command icon with 04B3 past the roster (false: 0492 2 kept by a command, nuvie's cursor hidden)
@@ -829,6 +831,7 @@ friend class Magic; // FIXME
  // [U6 orig] PB-4b-5c-5b-5: the BIOS keyboard buffer while the mouse walk's polls give a code - the last key (0x39C2C(1) empties it)
  bool u6_walk_polled();
  bool u6_keep_key(const SDL_Event *e);
+ bool u6_fresh_key; // plan 126: a key just pressed is being dispatched (no auto-repeat): a step takes no pace
  void u6_kept_give(bool drained);
  void u6_kept_drop() { u6_kept.clear(); u6_kept_alt.clear(); u6_kept_n = u6_kept_text = 0; }
  std::vector<SDL_Event> u6_kept, u6_kept_alt; // the key's events; Alt's digits before the third

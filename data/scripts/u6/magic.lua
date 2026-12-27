@@ -247,7 +247,7 @@ local function u6_record_name(rec)
 end
 
 select_actor = function()
-	if g_magic_target ~= nil then return map_get_actor(g_magic_target) end
+	if g_magic_target ~= nil then return g_magic_target.u6_actor or map_get_actor(g_magic_target) end -- (u6_actor: plan 126 G14)
 	
 	print("On whom: ");
 
@@ -287,7 +287,10 @@ select_obj = function()
 	-- [U6 orig] plan 109 §513 2b-4b: Enchant 0x24810 begins with 04C0 = 0x92 and 0x1E2B5(2C54) (0x24827-0x24833), with or
 	-- [U6 orig] without a target, before its text
 	if g_magic_spell_num == 0x61 then u6_draw_1e2b5() end
-	if g_magic_target ~= nil then return u6_ebb2_accept(map_get_obj(g_magic_target)) end
+	if g_magic_target ~= nil then
+		if g_magic_target.u6_actor ~= nil and (U6_SELECT_OBJ_KIND[g_magic_spell_num] or 0) < 0 then return nil end -- [U6 orig] 0x2303C: an actor record -> "No effect" (plan 126 G14)
+		return u6_ebb2_accept(map_get_obj(g_magic_target))
+	end
 
 	-- [U6 orig] Resurrect 0x22D16: "On whom: " (ds:0DEE); the others "On what: " (ds:0DEC)
 	print(g_magic_spell_num == 0x75 and "On whom: " or "On what: ");
@@ -427,7 +430,8 @@ function select_actor_with_projectile(projectile_tile, caster)
 		if not is_actor then magic_no_effect() return end
 		return u6_ebb2_accept(rec)
 	end
-	local actor = map_get_actor(loc)
+	-- [U6 orig] plan 126 G14: an attack's spell takes the picked record (0x2D4D5), also with two on one square
+	local actor = g_magic_target ~= nil and g_magic_target.u6_actor or map_get_actor(loc)
 	if actor == nil then
 		local obj = map_get_obj(loc)
 		if is_player == true then
@@ -531,6 +535,10 @@ function select_obj_with_projectile(projectile_tile, caster)
 		return u6_ebb2_accept(rec), loc
 	end
 	local obj = map_get_obj(loc)
+	-- [U6 orig] 0x224EA: an actor record -> "No effect" except Dispel Field 0x21 (plan 126 G14)
+	if g_magic_target ~= nil and g_magic_target.u6_actor ~= nil then
+		if g_magic_spell_num ~= 0x21 then obj = nil elseif u6_model_active() then obj = g_magic_target.u6_actor end -- (without the model: the thing on the square)
+	end
 	if obj == nil then
 		print("nothing\n");
 	else

@@ -567,8 +567,8 @@ public:
     const U6Render::State &run_view_state() const { return render_state; }
     // [U6 orig] plan 109i-42 §124: 0x2787E's 0x26F03(0, roster[2C54]) on the model (a death inside: §68's roster compaction
     // and cursor); -1 not used (nuvie's native formation runs), 0 stopped, 1 done
-    int step_formation(Actor *anchor);
-    int step_formation_past(Actor *anchor);        // plan 113o: ... of more than 16
+    int step_formation(Actor *anchor, bool teleport = false);
+    int step_formation_past(Actor *anchor, bool teleport);        // plan 113o: ... of more than 16
     bool board_raw(int n);                // plan 113o O2
     bool veh_past = false; std::set<int> veh_dead; std::vector<uint8> veh_wt; std::vector<int> veh_doors;
     bool vehicle_past_sync(); bool vehicle_past_project(); void vehicle_rec0_stats();

@@ -5535,7 +5535,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"rest-counter")) { if(lua_gettop(L)>=2) g->get_clock()->set_rest_counter((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,g->get_clock()->get_rest_counter()); return 1; } // plan 109i-43: ds:2C4B
     else if(!strcmp(op,"rest-state")) { lua_pushinteger(L,g->get_event()->get_mode()); lua_pushboolean(L,g->user_paused()); return 2; } // plan 109i-43
     else if(!strcmp(op,"party-add")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); Party *p=g->get_party(); bool ok=a && !p->contains_actor(a) && p->get_party_size()<PARTY_MAX_MEMBERS && p->add_actor(a); if(ok) U6ObjListBridge::get()->status_sync(a); lua_pushboolean(L,ok); return 1; } // plan 109i-42 §42/§45: a member joins (test only), as the conversation's JOIN
-    else if(!strcmp(op,"pass")) { g->get_player()->pass(); lua_pushboolean(L,1); return 1; } // plan 109i-42 ds2CC4: the pass command (Player::pass -> u6_follow_idle)
+    else if(!strcmp(op,"pass")) { g->get_player()->pass(); lua_pushboolean(L,1); return 1; } // plan 109i-42 ds2CC4: the pass command (Player::pass)
     else if(!strcmp(op,"solo")) { g->get_event()->solo_mode((uint32)luaL_checkinteger(L,2)); lua_pushboolean(L,!g->get_player()->in_party_mode()); return 1; } // plan 109i-42 §49: the keyboard's solo mode (Event::solo_mode)
     else if(!strcmp(op,"check-move")) { Actor *a=g->get_player()->get_actor(); uint16 x=(uint16)luaL_checkinteger(L,2), y=(uint16)luaL_checkinteger(L,3); bool ok=a->check_move(x,y,a->get_z(),(ActorMoveFlags)(ACTOR_IGNORE_DANGER|ACTOR_IGNORE_PARTY_MEMBERS)); lua_pushboolean(L,ok); lua_pushinteger(L,g->get_game_type()==NUVIE_GAME_U6?static_cast<U6Actor *>(a)->u6_move_reason:-1); return 2; } // plan 109i-42 §42: the step's passability test (0x25D7F) and its reason
     else if(!strcmp(op,"pool-free")) { lua_pushinteger(L,b->active()?b->model().obj_free_n:-1); lua_pushinteger(L,b->active()?b->model().obj_free:-1); return 2; } // plan 109i-40d2a; plan 112i: the head
@@ -5956,7 +5956,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(av) { U6LList *inv=av->get_inventory_list(); if(inv) for(U6Link *l=inv->start(); l; l=l->next) { Obj *o=(Obj *)l->data; if(o->obj_n==0x39 && o->is_readied()) { q=o->quality; break; } } }
         lua_pushinteger(L,k); lua_pushboolean(L,vm->u6_cast_list); lua_pushinteger(L,q); return 3; }
     else if(!strcmp(op,"held-override")) { g->get_event()->u6_held_override=(sint8)luaL_checkinteger(L,2); if(lua_gettop(L)>=4) { sint32 wx, wy; g->get_screen()->selftest_warp_mouse((sint32)luaL_checkinteger(L,3)+(sint32)g->get_game_x_offset(), (sint32)luaL_checkinteger(L,4)+(sint32)g->get_game_y_offset(), &wx, &wy); } return 0; } // plan 109 §513 PB-4b-5c-5b-2b (test only)
-    else if(!strcmp(op,"event-update")) { bool ok=g->get_event()->update(); lua_pushboolean(L,ok); return 1; } // plan 109 §513 W6-1c-2 (test only): one Event::update (the queued events)
+    else if(!strcmp(op,"event-update")) { Event *ev=g->get_event(); ev->u6_bare_update=true; bool ok=ev->update(); ev->u6_bare_update=false; lua_pushboolean(L,ok); return 1; } // plan 109 §513 W6-1c-2 (test only): one Event::update (the queued events)
     else if(!strcmp(op,"inv-cursor-pos")) { int ar,x,y; g->get_view_manager()->get_inventory_view()->u6_cursor_cell(ar,x,y); lua_pushinteger(L,ar); lua_pushinteger(L,x); lua_pushinteger(L,y); return 3; } // (W6-1c-2, test only)
     else if(!strcmp(op,"spell-page")) { SpellView *sv=g->get_view_manager()->get_spell_view(); if(!sv) return 0; // plan 109 §513 W6-1b-5a (test only): EBB1, EBAD..EBB0, the list shown
         lua_pushinteger(L,sv->u6_page_ebb1()); for(int k=0;k<4;k++) lua_pushinteger(L,sv->u6_page_tgt(k)); lua_pushboolean(L,g->get_view_manager()->get_current_view()==(View *)sv); return 6; }
@@ -7082,6 +7082,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(parts) *parts=saved; // no GUI callback runs in the pure idle phase, including its refusal
     }
     else if(!strcmp(op,"native-step")) g->update_once(false);
+    else if(!strcmp(op,"turn-due")) { lua_pushboolean(L,g->get_scroll()->u6_prompt_due || g->get_actor_manager()->turn_pending()); return 1; } // plan 126 (test only, read-only)
     else if(!strcmp(op,"play-frame")) { g->play_frame(); Event *e=g->get_event(); lua_pushboolean(L,!g->get_scroll()->u6_prompt_due && !g->get_actor_manager()->turn_pending() && e->u6_command_read_ready()); return 1; } // plan 126 (test only): one pass of the main loop -> at the next command's read
     else if(!strcmp(op,"hour-reference")) g->get_tile_manager()->update_timed_tiles(g->get_clock()->get_hour());
     else if(!strcmp(op,"index")) g->get_tile_manager()->set_tile_index(luaL_checkinteger(L,2),luaL_checkinteger(L,3));

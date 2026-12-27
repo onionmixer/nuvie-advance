@@ -181,6 +181,7 @@ bool Event::init(ObjManager *om, MapWindow *mw, MsgScroll *ms, Player *p, Magic 
   input.get_direction = false;
   input.get_text = false;
   cursor_mode = false;
+  u6_fresh_key = false; u6_bare_update = false;
   input.target_init = NULL;
 
   time_queue = new TimeQueue;
@@ -220,6 +221,7 @@ void Event::update_timers() {
 bool Event::u6_idle_input_poll()
 {
   if(game->get_game_type() != NUVIE_GAME_U6) return true;
+  if(!u6_bare_update && u6_prompt_hold()) return true; // [U6 orig] plan 126 G17: 0x145FD - a command just over: the others' turns before the next read
   SDL_PumpEvents();
   std::vector<SDL_Event> keys(8);
   for(;;)
@@ -810,7 +812,9 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
     return true;
   }
 
+  u6_fresh_key = game_type_u6() && event->key.repeat == 0; // plan 126: (an arrow held down keeps nuvie's pace)
   keybinder->HandleEvent(event);
+  u6_fresh_key = false;
 
   return true;
 }
@@ -1524,7 +1528,7 @@ bool Event::move(sint16 rel_x, sint16 rel_y) {
       break;
     }
     default              :
-      if (player->check_walk_delay() && !view_manager->gumps_are_active()) {
+      if (player->check_walk_delay(u6_fresh_key) && !view_manager->gumps_are_active()) {
         player->moveRelative(rel_x, rel_y);
         game->time_changed();
       }
@@ -8617,6 +8621,8 @@ void Event::solo_mode(uint32 party_member) {
   else if (player->get_party()->is_in_combat_mode())
     scroll->display_string("Not in combat mode!\n");
   else if (u6 || player->set_solo_mode(actor)) {
+    // [U6 orig] plan 126 G10: 0x13AE6(k) with k == ds:2C54 returns at once (0x13AF1) - no refresh, no redraw
+    const bool changed = !u6 || (player->u6_cast_win ? player->u6_cast_sel : player->u6_selected_slot()) != (int)party_member;
     if (u6)
       player->get_party()->u6_solo_mode(party_member); // ds:2CC4 restore / snapshot, WT 1 -> 0, selection, WT 2
     if (u6 && view_manager->get_current_view() != (View *)view_manager->get_party_view())
@@ -8624,7 +8630,7 @@ void Event::solo_mode(uint32 party_member) {
     scroll->display_string("Solo mode\n");
     if (u6) u6_erase_any(); // [U6 orig] plan 109 S14b-4: 0x1408B - before the panel shows the new member (033A redraw later)
     if (u6) u6_focus_clear(); // [U6 orig] plan 109 S14d: 0x14090 - 0492 0 after the solo command
-    player->set_mapwindow_centered(true);
+    player->set_mapwindow_centered(true, changed || in_control_cheat);
     if (!u6)
       actor->set_worktype(0x02); // Player
     if (in_control_cheat)
@@ -8690,8 +8696,9 @@ bool Event::party_mode() {
     if (u6) {
       success = true;
       scroll->display_string("Party mode\n");
+      const bool changed = (player->u6_cast_win ? player->u6_cast_sel : player->u6_selected_slot()) != 0; // plan 126 G10 (0x13AF1)
       player->get_party()->u6_party_mode();
-      player->set_mapwindow_centered(true);
+      player->set_mapwindow_centered(true, changed || was_in_control_cheat);
       u6_focus_clear(); // [U6 orig] plan 109 S14d: 0x13F35-0x14090 (04BE 0, 0492 0) after the success
     } else if (player->set_party_mode(player->get_party()->get_actor(0))) {
       success = true;
@@ -9577,6 +9584,14 @@ void Event::u6_rest_guard_close() {
   u6_prompt_no_cursor = false;
 }
 
+// [U6 orig] plan 126 G17: 0x3A3CD - one 0x12C6C after the guard's key (false: refused, the Rest is over)
+bool Event::u6_rest_guard_screen() {
+  if (!U6ObjListBridge::get()->active() || U6ObjListBridge::get()->effect_dispatch(false, true) != U6ObjListBridge::EFFECTS_REFUSED)
+    return true;
+  endAction(true);
+  return false;
+}
+
 // [U6 orig] 0x3A38E-0x3A429: the hidden raw digit writes only B6B3 and B6AF.
 void Event::u6_rest_guard_return(uint16 code) {
   Party *party = player->get_party();
@@ -9594,6 +9609,8 @@ void Event::u6_rest_guard_return(uint16 code) {
     code = 0x8E;
   }
   u6_rest_guard_close();
+  if (!u6_rest_guard_screen())
+    return;
   rest_guard = 0;
   Actor *guard = NULL;
   if (code == 0x8E && u6_pick_rec >= 0 && u6_pick_rec < 0x100 && u6_pick_x != -1) {
@@ -9723,6 +9740,8 @@ bool Event::rest_input(uint16 input) {
     // B6B3 = that roster entry (the last member's digit does not)
     if (game_type_u6() && rest_guard >= 1 && rest_guard < party->get_party_size() && party->get_actor(rest_guard - 1))
       u6_pick_rec = party->get_actor(rest_guard - 1)->get_actor_num();
+    if (!u6_rest_guard_screen())
+      return false;
     if (rest_guard > party->get_party_size())
       rest_guard = 0;
     if (rest_guard == 0)

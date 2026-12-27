@@ -3025,6 +3025,17 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
    }
  ship_actor = actor_manager->get_actor(0); //get the vehicle actor.
 
+ if(obj->is_in_inventory() || obj->is_in_container()) // [U6 orig] plan 126 G13: 0x35C56 - a held record (0x18), before 0x34919 (aboard too)
+  {
+   scroll->display_string("\nNot usable\n");
+   return true;
+  }
+ // [U6 orig] plan 126 G13: 0x34980 - the solo mode first (ds:263A), before the deed and the range; no water test anywhere
+ if(!player->in_party_mode())
+  {
+   scroll->display_string("Not in solo mode!\n");
+   return true;
+  }
  // [U6 orig] use_vehicle 0x34919 (FUN_2f69_5289): while in a vehicle, using ANOTHER vehicle object on
  // [U6 orig] the map switches to it (board_vehicle 0x2722E stows a skiff/raft into the new vehicle);
  // [U6 orig] using the vehicle itself disembarks: find_land(0x34854) -> leave_vehicle(1); no land and a
@@ -3061,17 +3072,6 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
     scroll->display_string("\nNot usable\n");
     return(true);
    }
-  if((obj->obj_n == OBJ_U6_SKIFF || obj->obj_n == OBJ_U6_RAFT)
-     && !map->is_water(obj->x, obj->y, obj->z, true))
-  {
-        scroll->display_string("\nYou must place it in water first.\n");
-        return true;
-  }
-  if(!player->in_party_mode())
-   {
-    scroll->display_string("\nNot in solo mode.\n");
-    return(true);
-   }
 
   if(obj->obj_n == OBJ_U6_SHIP) //If we are using a ship we need to use its center object.
    {
@@ -3094,7 +3094,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
     obj = centre;
    }
 
- if(obj->quality != 0)    //deed check
+ if(obj->quality != 0 && obj->obj_n != OBJ_U6_RAFT)    //deed check (0x34A18: 0x19C / 0x19E)
    {
     // [U6 orig] plan 109 S4b(e): 0x34919:39-40 only reads the deed; nuvie's clearing of the deed / the skiff's take flag
     // moved to the boarding's commit below, on the object really deleted (a reused record keeps the vehicle object)
@@ -3205,9 +3205,18 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  party->set_in_vehicle(true);
  party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  U6ObjListBridge::get()->vehicle_board_end();
+ u6_board_view();
  // [U6 orig] plan 109i-42 §274: 0x2722E ends with 09A8 (0x274A8: the selected record now the vehicle - hornpipe for a ship)
  if(U6ObjListBridge::get()->active()) U6ObjListBridge::get()->music_select();
  return(true);
+}
+
+/* [U6 orig] plan 126 G16: 0x2737F/0x27396 put the centre 2C56/2C58 on the vehicle and 0x2722E ends with a redraw (0xE5F2) -
+ * nuvie's map window follows only a step */
+void U6UseCode::u6_board_view()
+{
+ if(U6ObjListBridge::get()->active() && player->is_mapwindow_centered())
+   game->get_map_window()->centerMapOnActor(player->get_actor());
 }
 
 /* [U6 orig] board_vehicle 0x2722E: the party-mode reset 0x2B1AC (:43) comes first, then FUN_2aff_115f(0,
@@ -3444,7 +3453,7 @@ bool U6UseCode::u6_use_ghost_vehicle(Obj *obj)
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  if(!player->in_party_mode())
    {
-    scroll->display_string("\nNot in solo mode.\n");
+    scroll->display_string("Not in solo mode!\n"); // ds:263A
     return true;
    }
  const int t0 = bridge->model().objw[0] & 0x3FF;
@@ -3529,9 +3538,11 @@ bool U6UseCode::u6_board_written_out_vehicle()
  player->set_actor(v, true);
  party->set_in_vehicle(true);
  party->u6_board_raw();
- if(vz > 5)
-   game->get_map_window()->u6_center_word((uint16)vx, (uint16)vy, (uint16)vz);
  bridge->vehicle_board_end();
+ if(vz <= 5)
+   u6_board_view();
+ else if(bridge->active())
+   game->get_map_window()->u6_center_word((uint16)vx, (uint16)vy, (uint16)vz);
  return true;
 }
 
@@ -3701,6 +3712,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
    party->u6_board_raw(); // plan 113o O2c: 0x2722E writes them at every boarding (past the 16th other variables)
 
  bridge->vehicle_sequence_end(old_vehicle);
+ u6_board_view();
  // [U6 orig] plan 109i-42 §274: a switch is 274B5(1) (its 09A8 with the member on foot) then 2722E (its 09A8)
  if(bridge->active()) { bridge->music_select(true); bridge->music_select(); }
  return true;
@@ -3752,6 +3764,7 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
  delete_obj(skiff);
  party->u6_board_raw(); // plan 113o O2c
  bridge->vehicle_sequence_end(ship);
+ u6_board_view();
  // [U6 orig] plan 109i-42 §274: leaving to a skiff is 274B5(0) with 2722E(skiff) inside - two 09A8 (both aboard)
  if(bridge->active()) { bridge->music_select(); bridge->music_select(); }
  return true;
@@ -3836,8 +3849,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
     && U6ObjListBridge::get()->use_actor_target == 0 && !obj->is_on_map())
    return u6_use_ghost_vehicle(obj);
  spot = player->get_actor()->get_location();
- if ((obj->obj_n == OBJ_U6_BALLOON && spot.z != 0 && spot.z != 5)
-     || (obj->obj_n != OBJ_U6_BALLOON && spot.z > 0 && spot.z < 5))
+ if (obj->obj_n == OBJ_U6_BALLOON && spot.z != 0 && spot.z != 5) // (0x34919 has no layer test: plan 126 G13)
  {
    scroll->display_string("\nNot usable\n");
    return(true);
@@ -3883,6 +3895,16 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 
  balloon_actor = actor_manager->get_actor(0); //get the vehicle actor.
 
+ if(obj->is_in_inventory() || obj->is_in_container()) // [U6 orig] 0x35C56
+  {
+   scroll->display_string("\nNot usable\n");
+   return true;
+  }
+ if(!player->in_party_mode()) // [U6 orig] plan 126 G13: as use_boat
+  {
+   scroll->display_string("Not in solo mode!\n");
+   return true;
+  }
  // get out of balloon
  // [U6 orig] use_vehicle 0x34919: a balloon on the map used from another vehicle is boarded
  // [U6 orig] (board_vehicle 0x2722E; a skiff/raft is stowed), see u6_vehicle_switch.
@@ -3901,12 +3923,6 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 
    return true;
   }
-
-  if(!player->in_party_mode())
-   {
-    scroll->display_string("\nNot in solo mode.\n");
-    return(true);
-   }
 
   if(u6_vehicle_out_of_range(obj))
     return true;
@@ -3958,6 +3974,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  party->set_in_vehicle(true);
  party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  U6ObjListBridge::get()->vehicle_board_end();
+ u6_board_view();
  // [U6 orig] plan 109i-42 §274: 0x2722E ends with 09A8 (0x274A8: the selected record now the vehicle - hornpipe for a ship)
  if(U6ObjListBridge::get()->active()) U6ObjListBridge::get()->music_select();
  return(true);

@@ -1435,14 +1435,15 @@ void TimedRest::u6_end()
     if(b->active())
         b->effect_render(false);
     MapCoord l = game->get_player()->get_actor()->get_location();
+    game->get_actor_manager()->updateActors(l.x, l.y, l.z);
     game->get_obj_manager()->update(l.x, l.y, l.z); // 0x3A891 0x1838C (eggs, weather Lua)
     if(!u6_owned()) // another world: none of the rest's end belongs to it; the same world goes on natively
         return;
+    // plan 126 G17: the window stands on the selected actor before the last 0x12C6C; one 0x1838C only
+    game->get_player()->set_mapwindow_centered(true, false);
+    game->get_map_window()->centerMapOnActor(game->get_player()->get_actor());
     if(b->active())
         b->rest_tick(false); // [U6 orig] plan 109 S6-0: 0x3A896's 0x12C6C, no 0x114D0 after it
-    if(!u6_owned())
-        return;
-    game->get_player()->set_mapwindow_centered(true);
     if(!u6_owned())
         return;
     u6_release_input();

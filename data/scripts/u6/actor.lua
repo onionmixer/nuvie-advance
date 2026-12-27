@@ -937,13 +937,20 @@ function actor_select_obj_from_tbl(actor, obj_list_tbl)
 	local random = math.random
 	for obj in actor_inventory(actor) do
 		if obj_list_tbl[obj.obj_n] ~= nil then
-			if selected_obj == nil or random(0, 1) == 0 then
+			if selected_obj == nil or random(0, 1) ~= 0 then -- [U6 orig] 0x2CAD9: a later one replaces the choice on 1 (plan 126)
 				selected_obj = obj
 			end
 		end
 	end
 	
 	return selected_obj
+end
+
+-- [U6 orig] plan 126: 0x2CF8D / 0x2CFD3 - 0x1AC65 on the thing's record, no unready before it
+local function actor_u6_lose_obj(actor, obj)
+	if u6_model_active() then return u6_f4c_a_child_vanish(obj) end
+	Actor.inv_remove_obj(actor, obj)
+	return true
 end
 
 function acid_slug_dissolve_item(target_actor)
@@ -972,7 +979,7 @@ function acid_slug_dissolve_item(target_actor)
 	if obj ~= nil then
 		if play_sfx(SFX_SLUG_DISSOLVE, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
 		print("A slug dissolves "..Actor.u6_name(target_actor).."'s "..u6_obj_name(obj).."!\n") -- [U6 orig] 0x2CF57 / 0x2CF6B: 0x1D15C's names (plan 109i-39b, 109i-42 §157)
-		Actor.inv_remove_obj(target_actor, obj)
+		if not actor_u6_lose_obj(target_actor, obj) then return false end
 		obj = nil
 	end
 end
@@ -994,13 +1001,15 @@ function gremlin_steal_item(target_actor)
 	if obj ~= nil then
 		if play_sfx(SFX_FAILURE, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
 		print("`"..Actor.u6_name(target_actor).." has been robbed!\n") -- [U6 orig] 0x2CFB5, "`%s has been robbed!\n": 0x1D15C's name (plan 109i-42 §157)
-		Actor.inv_remove_obj(target_actor, obj)
+		if not actor_u6_lose_obj(target_actor, obj) then return false end
 		obj = nil
 	end
 end
 
 g_take_hit_depth = 0 -- plan 109i-42 §229: inside actor_take_hit's hit
 function actor_take_hit(attacker, defender, max_dmg)
+   -- [U6 orig] plan 126 G11: 0x2CD26 takes the name first; 0x2C2E5 takes a dead companion out of the roster (its type's name then)
+   local actor_name = defender.luatype == "actor" and Actor.u6_name(defender) or nil
    if attacker.obj_n == 357 then --corpser
       attacker.frame_n = 1 --reveal corpser.
    end
@@ -1051,7 +1060,7 @@ function actor_take_hit(attacker, defender, max_dmg)
       attacker.exp = attacker.exp + exp_gained
    else
       -- [U6 orig] 0x2CD26: a grazed object's name follows ds:049D (plan 109i-39b)
-      local name = defender_type == "actor" and Actor.u6_name(defender) or u6_obj_name(defender) -- [U6 orig] 0x2CD26 (the name kept for 0x2CDBD): 0x1D15C's name (plan 109i-42 §157)
+      local name = actor_name or u6_obj_name(defender) -- [U6 orig] 0x2CD26 (the name kept for 0x2CDBD): 0x1D15C's name (plan 109i-42 §157)
       -- [U6 orig] plan 125: 0x2CD10's param < 1 -> 0x2C20F first: the flash, the movement flag 8, a sleeper wakes
       local shown
       if defender_type == "actor" then shown = Actor.u6_hit(defender, true) else shown = u6_object_flash(defender) end
@@ -1075,7 +1084,7 @@ function actor_take_hit(attacker, defender, max_dmg)
          
          if attacker_obj_n == 0x165 then --corpser
          	if play_sfx(SFX_CORPSER_DRAGGED_UNDER, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
-            print("`"..Actor.u6_name(defender).." dragged under!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
+            print("`"..actor_name.." dragged under!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
             defender.corpser_flag = true
             -- [U6 orig] no hand-over here: 0x2A8DA does it at the next update (plan 109i-41a-1b-2)
          end
@@ -1091,14 +1100,14 @@ function actor_take_hit(attacker, defender, max_dmg)
          local actor_type = actor_tbl[attacker_obj_n]
          if actor_type ~= nil and actor_type[15] == 1 and math.random(0, 3) == 0 and defender.actor_num ~= 0 then --actor is poisonous, don't poison vehicles.
          	defender.poisoned = true
-         	print("`"..Actor.u6_name(defender).." poisoned!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
+         	print("`"..actor_name.." poisoned!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
          end
          
          if max_dmg > 0 then
          	actor_wound_msg(defender) -- [U6 orig] 0x2D041: 0x2C97F with no newline before it (plan 109i-42 §159)
          end
       else
-         print("`"..Actor.u6_name(defender).." killed!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
+         print("`"..actor_name.." killed!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
          --FIXME do party roster change. maybe
       end
       
@@ -1718,7 +1727,10 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
       -- [U6 orig] for 'E' when EBB2 == 0 - the target's 0x1D15C name, no capital or article
       -- [U6 orig] EBB2 is not reset here: the spell routine does it for its own family (plan 109i-42 §165, magic_cast_spell)
       U6_SCROLL_OUTPUT = 0
-      local ok, cast = pcall(magic_cast_spell, weapon_quality, attacker, {x = target_x, y = target_y, z = target_z})
+      -- [U6 orig] plan 126 G14: B6B3 / B6AF / B6B1 are the picked record and its square (0x2D4D5-0x2D4F3), not whoever stands there
+      local u6_target = {x = target_x, y = target_y, z = target_z}
+      if foe ~= nil and foe.luatype == "actor" then u6_target.x, u6_target.y, u6_target.u6_actor = foe.x, foe.y, foe end
+      local ok, cast = pcall(magic_cast_spell, weapon_quality, attacker, u6_target)
       U6_SCROLL_OUTPUT = 1
       if not ok then u6_win_close(); error(cast, 0) end
       if cast == false then u6_win_close(); return false end -- refused / replaced effects (magic_cast_spell)
@@ -2022,7 +2034,16 @@ end
 --
 function actor_get_weapon(attacker, foe)
    
-   if foe == nil then return nil end
+   if foe == nil then
+      -- [U6 orig] plan 126 G18: 0x2DF2E calls 0x2DC33 without a target too - only its draws are left
+      for obj in actor_inventory(attacker) do
+         if obj.readied == true and (obj.obj_n == 0x39 or obj.obj_n == 0x150) and math.random(0,3) == 0 and timer_get(TIMER_STORM) == 0
+            and math.random(0, obj.quality) < 16 then
+            break
+         end
+      end
+      return nil
+   end
    
    -- [U6 orig] plan 109i-42 §155: 0x2DC33(foe, attacker) - the distance 0x2DBDE is ds:196C of the raw coordinate
    -- [U6 orig] differences (no map seam wrap); the attacker's readied direct records in chain order, party or not: a
@@ -2188,7 +2209,8 @@ function actor_calculate_avg_coords()
             local fx, fy = u6_actor_record_xy(actor)
             var_A = u6_s16(((fx - party_avg_x) * tmp_y) - ((fy - party_avg_y) * tmp_x))
           --  --dgb("ok "..actor.name.."\n")
-            if actor.in_party == false then
+            -- [U6 orig] plan 126 G19: the side is status 0x80 - a boarded record 0's 0xC0 (nuvie's in_party leaves it out)
+            if actor.in_party == false and not (i == 0 and actor.align == ALIGNMENT_GOOD) then
                if wt_front_target_actor == nil then wt_front_target_actor = actor end
                if var_A > max_m_pos then max_m_pos, wt_rear_max_monster = var_A, actor end
                if var_A < min_m_pos then min_m_pos, wt_rear_min_monster = var_A, actor end

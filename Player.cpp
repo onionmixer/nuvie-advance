@@ -841,12 +841,11 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
         if(!passable || !moved)
         {
           movementStatus = BLOCKED;
-          // Try opening a door FIXME: shouldn't be U6 specific
-          if ((!passable || !u6_original_cost) && obj_manager->is_door(x + rel_x, y + rel_y, z))
-            try_open_door(x + rel_x, y + rel_y, z);
+          // [U6 orig] plan 126 G12: 0x2787E's blocked step (0x27AC9) opens no door - the sound alone
           if(!passable || !u6_original_cost) {
             Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_BLOCKED);
-            if(actor->id_n == 0 && !u6_alias_t0) //vehicle actor (plan 109 S15b-2d-2: not the alias's record 0)
+            // [U6 orig] plan 126 G15: 0x27AC9-0x27D64 - a blocked vehicle keeps its points (compatibility mode: upstream's rule)
+            if(actor->id_n == 0 && !u6_alias_t0 && !U6ObjListBridge::get()->active()) //vehicle actor (plan 109 S15b-2d-2: not the alias's record 0)
               actor->set_moves_left(0); //zero movement points here so U6 can change wind direction by advancing game time.
           }
         }
@@ -861,8 +860,8 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
                       movementStatus = CAN_MOVE;
 					}
 				}
-				// Try opening a door FIXME: shouldn't be U6 specific
-				if (movementStatus == BLOCKED) {
+				// Try opening a door (not in U6: plan 126 G12)
+				if (movementStatus == BLOCKED && game_type != NUVIE_GAME_U6) {
 					if (obj_manager->is_door(x + rel_x, y + rel_y, z))
 						try_open_door(x + rel_x, y + rel_y, z);
 				}
@@ -1252,27 +1251,34 @@ void Player::pass()
 // uint16 x = actor->x, y = actor->y;
 // uint8 z = actor->z;
 
+ // [U6 orig] plan 126: 0x14395 - the points 0 first (0x143B3), then the wind's step of a raft / balloon
+ if(game_type == NUVIE_GAME_U6)
+   actor->set_moves_left(0);
+
  // Move balloon / raft if required.
  if(game_type == NUVIE_GAME_U6 && (actor->obj_n == OBJ_U6_INFLATED_BALLOON || actor->obj_n == OBJ_U6_RAFT))
  {
    if(Game::get_game()->get_weather()->get_wind_dir() != NUVIE_DIR_NONE)
    {
-	 moveRelative(0, 0);
+	 sint16 wx = 0, wy = 0;
+	 get_relative_dir(Game::get_game()->get_weather()->get_wind_dir(), &wx, &wy); // [U6 orig] 0x14411: 0x2787E(ds:2C53)
+	 moveRelative(wx, wy);
 	 //return;
    }
  }
 
- if(actor->get_moves_left() > 0)
+ if(game_type != NUVIE_GAME_U6 && actor->get_moves_left() > 0)
    actor->set_moves_left(0); // Pass and use up moves
 
  // update world around player
- if(party_mode && party->is_leader(actor)) // lead party
+ if(game_type == NUVIE_GAME_U6)
  {
-   if(game_type == NUVIE_GAME_U6)
-     party->u6_follow_idle(); // [U6 orig] no formation update on a passed turn (party_formation only runs after a step)
-   else
-     party->follow(0, 0);
+   // [U6 orig] plan 126: 0x1442D 0x26F03(1, roster[2C54]) - the party closes in, in every mode; not aboard (0x26F0B)
+   if(actor->id_n != 0 && !u6_aboard() && party->contains_actor(actor))
+     party->follow(0, 0, actor, true);
  }
+ else if(party_mode && party->is_leader(actor)) // lead party
+   party->follow(0, 0);
 // actor_manager->updateActors(x, y, z); // not needed because position is unchanged
  clock->inc_move_counter_by_a_minute(); // doesn't update time
  actor_manager->startActors(); // end player turn
@@ -1344,8 +1350,9 @@ uint32 Player::get_walk_delay()
 
 /* Returns true if it's time for the player to take another step.
  * (call during continuous movement)
+ * now: [U6 orig] plan 126: a key just pressed - 0x1411E steps for every arrow the loop reads, no interval; a new one starts
  */
-bool Player::check_walk_delay()
+bool Player::check_walk_delay(bool now)
 {
     static uint32 walk_delay = 0, // start with no delay
                   last_time = clock->get_ticks();
@@ -1358,7 +1365,7 @@ bool Player::check_walk_delay()
     else
         walk_delay -= time_passed;
     last_time = this_time; // set each call to get time_passed
-    if(walk_delay == 0)
+    if(walk_delay == 0 || now)
     {
         walk_delay = get_walk_delay(); // reset
         return(true);
