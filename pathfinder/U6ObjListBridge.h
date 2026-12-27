@@ -195,7 +195,7 @@ public:
     bool view_light_byte(uint8 &l) const { if(view_ds.empty()) return false; l = view_light; return true; } // OBJLIST 0x1BFC
     bool party_lit_torch();           // test only (plan 109i-42 §153: readied lit torch with fuel)
     bool view_light_turn(bool torch); // [U6 orig] 0x13959..0x13A0E (plan 109i-29b); false: the full frame was refused
-    void view_pass(); void view_tile(int mode, int row, int col, int tile); void flash_screen() { if(shadow) scr_capture(); screen_exchange = 0; }   // plan 113l: 0x2C20F's calls
+    void view_pass(bool full = false); void view_tile(int mode, int row, int col, int tile); void flash_screen() { if(shadow) scr_capture(); screen_exchange = 0; }   // plan 113l: 0x2C20F's calls
     bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
     bool full_redraw();                   // 0x39231 (plan 109i-42 §81): the Avatar's death and the arrest
     const U6Render::State &effect_render_state() const { return render_state; }
@@ -472,6 +472,7 @@ public:
     int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail,
                         bool *danger = NULL);
     const std::set<int> *gather_doors = NULL;            // plan 113k: records a door helper changed in this run: their words are the model's
+    void door_sight(const std::vector<int> &recs);       // plan 129: 0x27D71's 0x18F86
     bool doors_project(const std::vector<int> &recs);    // their frames and squares onto nuvie's objects
     bool gather_update(U6ObjList::Mem &s, int z, int y, int x);
     int selftest_terrain_query(int z, int y, int x, bool trial); // U6_SELFTEST only: production 18C09 host

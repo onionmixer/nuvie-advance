@@ -1841,7 +1841,7 @@ bool U6UseCode::use_moonstone(Obj *obj, UseCodeEvent ev)
 		game->get_view_manager()->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x32B78 0x1D998(roster[04B3]) before the moves
 
 		obj_manager->moveto_map(obj, loc);
-		if(!party->is_in_vehicle()) actor->set_movement_flags(actor->get_movement_flags() & 0xF7);
+		actor->set_movement_flags(actor->get_movement_flags() & 0xF7); // [U6 orig] 0x1B578; aboard the vehicle's record (plan 129)
 		if(mirrored) bridge->moonstone_bury_end(obj, actor);
 		// [U6 orig] 0x32BA4: inventory redraw only; gates wait for the normal cache / hour update.
 		game->get_view_manager()->u6_redraw_1df45(); // plan 109 §513 2b-3: that redraw (04C0 0x92 -> 0x1DF45)

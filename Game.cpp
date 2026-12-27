@@ -919,7 +919,12 @@ void Game::update_once(bool process_gui_input, bool run_converse)
       if((eye || view) && this->event->u6_keep_key(&event))
          continue;
       if(process_gui_input && !(view && event.type>=SDL_MOUSEMOTION && event.type<SDL_FINGERDOWN)) // (the mouse, a joystick)
+        {
+         const int tab = this->event->u6_tab_before(&event);
+         const unsigned screens = map_window->u6_screens;
          gui->HandleEvent(&event);
+         this->event->u6_tab_after(tab, screens); // plan 129
+        }
       else
         {
          gui->right_event_discarded(&event); // the right press is gone too (plan 46)

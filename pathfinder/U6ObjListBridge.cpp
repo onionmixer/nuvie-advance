@@ -3665,7 +3665,19 @@ bool U6ObjListBridge::doors_project(const std::vector<int> &recs)
     }
     txn_end();
     bind_events();
+    door_sight(recs);
     return shadow;
+}
+
+/* [U6 orig] plan 129: 0x27D71 (27D71.c:19-23) runs 0x18F86 right after a door's frame, also an unchanged one: what is seen and lit
+ * through it, before the turn's next frame (once for a run's doors: each pass makes the tables anew) */
+void U6ObjListBridge::door_sight(const std::vector<int> &recs)
+{
+    for(size_t i = 0; i < recs.size() && shadow; i++)
+    {
+        const int t = m->objw[recs[i]] & 0x3FF;
+        if(t >= 0x129 && t <= 0x12C) { view_pass(true); return; }
+    }
 }
 
 void U6ObjListBridge::door_flush()
@@ -19585,8 +19597,9 @@ bool U6ObjListBridge::moonstone_bury_begin(Obj *o, Actor *a)
     if(cmd_on || !txns.empty())
         { stop("moonstone: inside another operation"); return false; }
     int r = obj_record(o), A = a->get_actor_num();
-    if(r < 0 || A == 0 || (m->flags[A] & 0x18) != 0 || Game::get_game()->get_party()->is_in_vehicle())
-        { stop("moonstone: missing stone record / actor contained or aboard"); return false; }
+    // [U6 orig] plan 129: aboard ds:3533[2C54] is 0, the vehicle's record on the map - the original does not ask
+    if(r < 0 || (A == 0 && !Game::get_game()->get_party()->is_in_vehicle()) || (m->flags[A] & 0x18) != 0)
+        { stop("moonstone: missing stone record / actor contained"); return false; }
     if(o->frame_n >= 8 || o->obj_n != 0x49)
         { stop("moonstone: frame outside the eight-position table"); return false; }
     sync_payload();
@@ -19894,7 +19907,8 @@ int U6ObjListBridge::drawbridge_toggle(Obj *bridge)
     if(cmd_on || !txns.empty()) { stop("drawbridge: inside another operation"); return -1; }
     Game *game = Game::get_game();
     int r = obj_record(bridge);
-    if(r < 0x100 || game->get_party()->is_in_vehicle()) { stop("drawbridge: missing target / aboard"); return -1; }
+    // [U6 orig] plan 129: aboard too - 0x334E9's 0 for an empty square is the vehicle's number as well: it is not put back
+    if(r < 0x100) { stop("drawbridge: missing target"); return -1; }
     sync_payload(); verify();
     if(!shadow) return -1;
     if((m->objw[r]&0x3FF) != 0x10D || m->level != game->get_player()->get_actor()->get_z())
@@ -20016,8 +20030,9 @@ int U6ObjListBridge::orb_gate(Obj *orb, int x, int y)
     Game *game = Game::get_game();
     Actor *actor = game->get_player()->get_actor();
     int A = actor->get_actor_num(), r = obj_record(orb);
-    if(r < 0x100 || A == 0 || game->get_party()->is_in_vehicle() || (m->flags[A]&0x18))
-        { stop("orb: missing source record / contained actor / aboard"); return -1; }
+    // [U6 orig] plan 129: aboard ds:3533[2C54] is 0, the vehicle's record on the map - the original does not ask
+    if(r < 0x100 || (A == 0 && !game->get_party()->is_in_vehicle()) || (m->flags[A]&0x18))
+        { stop("orb: missing source record / contained actor"); return -1; }
     sync_payload(); verify();
     if(!shadow) return -1;
     if((m->objw[r]&0x3FF) != 0x57 || !(m->flags[r]&0x18) || m->X(A) != actor->get_x() || m->Y(A) != actor->get_y()
@@ -20082,7 +20097,8 @@ int U6ObjListBridge::spell_place(int word, bool take, int x, int y, int z, Obj *
     Game *game = Game::get_game();
     Actor *actor = game->get_player()->get_actor();
     int A = actor->get_actor_num();
-    if(A == 0 || (m->flags[A]&0x18))
+    // [U6 orig] plan 129: aboard ds:3533[2C54] is 0 (2C54 = 8E50, the vehicle's word) - 0x25D7F only compares the number
+    if((A == 0 && !game->get_party()->is_in_vehicle()) || (m->flags[A]&0x18))
         { snprintf(b, sizeof(b), "%s: contained selected actor", what); stop(b); return -1; }
     sync_payload(); verify();
     if(!shadow) return -1;
@@ -20264,7 +20280,8 @@ int U6ObjListBridge::spell_web(int cx, int cy, int z, int *count)
     Game *game = Game::get_game();
     Actor *actor = game->get_player()->get_actor();
     int A = actor->get_actor_num();
-    if(A == 0 || (m->flags[A]&0x18))
+    // [U6 orig] plan 129: aboard ds:3533[2C54] is 0 (2C54 = 8E50, the vehicle's word) - 0x25D7F only compares the number
+    if((A == 0 && !game->get_party()->is_in_vehicle()) || (m->flags[A]&0x18))
         { stop("web: contained selected actor"); return -1; }
     sync_payload(); verify();
     if(!shadow) return -1;
@@ -20500,7 +20517,8 @@ int U6ObjListBridge::make_use(int kind, Actor *a, bool heavy, Obj **found)
     if(cmd_on || !txns.empty())
         { stop("make: inside another operation"); return -1; }
     int A = a->get_actor_num();
-    if(A == 0 || (m->flags[A] & 0x18) != 0)
+    // [U6 orig] plan 129: aboard 0x2F698 gives ds:3533[0], a man inside the vehicle's record; only what he holds counts
+    if(A == 0 || ((m->flags[A] & 0x18) != 0 && !Game::get_game()->get_party()->is_in_vehicle()))
         { stop("make: the actor's record is not on the map"); return -1; }
     sync_payload();
     // [U6 orig] 32D27..32D3F / 32DAD..32DC5 use word sums and signed CMP/JGE, with no quantity / high-load guard.
@@ -20906,7 +20924,10 @@ bool U6ObjListBridge::actor_record_xy(Actor *a, int &x, int &y) const
     if(!a || !shadow || !m)
         return false;
     int n = a->get_actor_num();
-    if(n < 0 || n >= 0x100 || (m->flags[n] & 0x18) == 0)
+    // [U6 orig] plan 129: an emptied record (type word 0: 0x1AC65) keeps its position bytes - 0x2A4B6 picks EBF7 without a test of the
+    // word, 0x2E0FE reads its ds:6828; nuvie's own actor went to 0,0. A dead one's too: EBF7 may die in the turn it was picked for, and
+    // 0x2C2E5 leaves X & 0xFF, Y and level 0xF in its record
+    if(n < 0 || n >= 0x100 || ((m->flags[n] & 0x18) == 0 && m->objw[n] != 0 && !u6ol_dead_proxy(*m, n, a)))
         return false;
     x = m->X(n);
     y = m->Y(n);
@@ -23812,8 +23833,9 @@ void U6ObjListBridge::view_inputs(U6ObjList::Mem &trial, uint8 *v, uint16 cx, ui
 }
 
 /* [U6 orig] plan 113l: 0x1CB82 inside the hit flash 0x2C20F (before and after its screen): the view tables only - a tile it writes on a
- * square stays for the next pass. nuvie draws its own HitEffect; the model and render_state wait for the redraw the flash asks for */
-void U6ObjListBridge::view_pass()
+ * square stays for the next pass. nuvie draws its own HitEffect; the model and render_state wait for the redraw the flash asks for.
+ * full (plan 129): 0x18F86, the sight and light tables too */
+void U6ObjListBridge::view_pass(bool full)
 {
     if(!shadow || view_ds.empty()) return;
     std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
@@ -23822,11 +23844,30 @@ void U6ObjListBridge::view_pass()
     view_payload(*trial, mf);
     uint16 cx, cy;
     Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
-    view_inputs(*trial, &view_ds[0], cx, cy);
-    U6Layer::Mem lm = { &view_ds[0], view_seg, this };
+    if(full)
+    {
+        if(m->needs_cache_refresh(m->level, cy, cx, true)) return;   // (between two windows: the next frame makes it)
+        trial->terrain.offset_x = (uint16)((cx - ((cx - 0x10) & 0x3F8) - 5) & 0x1F);   // (as view_light_now)
+        trial->terrain.offset_y = (uint16)((cy - ((cy - 0x10) & 0x3F8) - 5) & 0x1F);
+    }
+    std::vector<uint8> image;                            // (full: kept only when the model could say it all; a musician's draw is the next frame's)
+    if(full) image = view_ds;
+    uint8 *live = view_live;
+    uint8 *ds = full ? &image[0] : &view_ds[0];
+    if(full) { trial->uninit = trial->pred_fail = trial->hang = trial->head_hang = trial->area_hang = false; trial->ub_events = 0; }
+    view_inputs(*trial, ds, cx, cy);
+    U6Layer::Mem lm = { ds, view_seg, this };
     U6Render::State next = render_state; next.mirror_alt = code_changed(0x14EDB, 0x08);
     RenderHost none;
-    U6View::render(*trial, next, mf, none, lm, false);
+    if(full)
+    {
+        U6View::frame(*trial, next, mf, none, lm, false);
+        view_live = live;
+        if(trial->uninit || trial->pred_fail || trial->hang || trial->head_hang || trial->area_hang || trial->ub_events) return;
+        memcpy(&view_ds[0], ds, view_ds.size());
+        view_live = &view_ds[0];
+    }
+    else U6View::render(*trial, next, mf, none, lm, false);
     if(tile_alt && tile_sight()) tile_tables_make();     // plan 113s S3c-8
 }
 
@@ -24712,6 +24753,8 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST schedule %s %d %d day %d: %d words, faced %d, moved %d, budget %d searches %d lies %d\n", names[what], act, st.hour, st.day,
                 (int)touched.size(), (int)cb.faced.size(), (int)moved_actors.size(), st.tele_budget, st.search_count, cb.lies);
+    door_sight(cb.door_changed);                         // plan 129: 0x27D71's 0x18F86, with all of this run written back
+    if(!shadow) return false;
     verify();
     if(cb.lie_rider >= 0 && shadow)
     {

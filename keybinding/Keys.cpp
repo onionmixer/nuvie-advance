@@ -536,8 +536,8 @@ void KeyBinder::handle_wrong_key_pressed()
 		Game::get_game()->get_event()->cancelAction();
 	if(idle_focus ? Game::get_game()->get_event()->get_mode() == MOVE_MODE : was_move)
 	{
-		Game::get_game()->get_scroll()->display_string("what?\n\n");
-		Game::get_game()->get_scroll()->display_prompt();
+		Game::get_game()->get_scroll()->display_string("what?\n");
+		Game::get_game()->get_scroll()->command_prompt(); // [U6 orig] plan 129: 0x145D8 -> 0x145FD - the others' turn 0x2AB7A before the prompt
 	}
 }
 

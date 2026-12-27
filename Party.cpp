@@ -399,10 +399,34 @@ void Party::u6_poked()
  update_light_sources();
  if(game->is_new_style())
    return;
- View *cur_view = game->get_view_manager()->get_current_view();
- ViewManager::U6OobCarry carry(game->get_view_manager());   // (nuvie's own refit, 04B3 kept: as remove_actor)
- if(cur_view)
-   cur_view->set_party_member(cur_view->get_party_member_num() >= num_in_party ? num_in_party - 1 : cur_view->get_party_member_num());
+ u6_refit_view();
+}
+
+// [U6 orig] plan 129: 0x2C2E5, 0x1F048 and Armageddon change 8E50 / the roster and leave ds:04B3 as it is - neither the solo slot (only
+// 0x13A67 puts 2CC3 there, ViewManager::u6_panel_refresh) nor a slot below; past the roster the raw word is kept in u6_oob
+void Party::u6_refit_view()
+{
+ ViewManager *vm = game->get_view_manager();
+ View *cur = vm->get_current_view(), *lv = vm->u6_logical_view();
+ const bool orig = game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style();
+ if(lv == NULL)
+   lv = cur;
+ if(orig && lv && vm->u6_oob < 0 && lv->get_party_member_num() >= num_in_party)
+   {
+    Actor *a; std::string name, why;
+    if(vm->u6_oob_panel(lv->get_party_member_num(), a, name, why))
+      vm->u6_oob = lv->get_party_member_num();
+   }
+ ViewManager::U6OobCarry carry(vm); // (plan 109 §513 W6-1b-2b-1: nuvie's own refit, 04B3 past the roster kept)
+ View *const v[2] = { cur, orig && lv != cur ? lv : NULL };
+ for(int k = 0; k < 2; k++)
+   if(v[k])
+     {
+      const uint8 n = v[k]->get_party_member_num();
+      v[k]->u6_set_solo_clamp_off(orig);
+      v[k]->set_party_member(n >= num_in_party ? num_in_party - 1 : n);
+      v[k]->u6_set_solo_clamp_off(false);
+     }
 }
 
 /* plan 109 S15a: the members are the authority for the first n roster bytes; a path that changed them without the
@@ -591,12 +615,7 @@ bool Party::u6_removed()
       //maybe using callbacks.
       //If the last actor dies and was being displayed in a view then we need to set the
       //view to the new last party member.
-      View *cur_view = Game::get_game()->get_view_manager()->get_current_view();
-      ViewManager::U6OobCarry carry(Game::get_game()->get_view_manager()); // (plan 109 §513 W6-1b-2b-1: nuvie's own refit, 04B3 past the roster kept)
-      if(cur_view && cur_view->get_party_member_num() >= num_in_party)
-        cur_view->set_party_member(num_in_party - 1);
-      else if(cur_view)
-        cur_view->set_party_member(cur_view->get_party_member_num()); // needed if a middle party member dies
+      u6_refit_view(); // needed if a middle party member dies
       return true;
 }
 
@@ -615,10 +634,7 @@ void Party::u6_roster_one()
      game->get_event()->close_gumps();
      return;
     }
-  View *cur_view = game->get_view_manager()->get_current_view();
-  ViewManager::U6OobCarry carry(game->get_view_manager());   // (nuvie's own refit, 04B3 kept: as remove_actor)
-  if(cur_view && cur_view->get_party_member_num() >= num_in_party)
-    cur_view->set_party_member(num_in_party - 1);
+  u6_refit_view();
 }
 
 bool Party::u6_dead_keeps(Actor *a)
@@ -1254,7 +1270,17 @@ void Party::u6_control_fixup()
 	if(!player->in_party_mode())                                       // 0x2A917..0x2A963: solo
 	{
 		if(unfit(cur))
-			u6_party_mode();                                           // 0x13B62
+		{
+			const bool moved = s != 0;
+			u6_party_mode(false);                                      // 0x13B62
+			if(moved && player->in_party_mode())                       // plan 129: its 0x13AE6(0) - the centre, 0x1838C, 0340 / 033B
+			{
+				game->get_map_window()->u6_centre_override(false);
+				player->set_mapwindow_centered(true);
+				if(game->is_orig_style()) game->get_scroll()->u6_prompt_due = true;
+			}
+			game->get_event()->u6_erase_any();                         // 0x16125(0)
+		}
 		if(!player->in_party_mode())
 			return;                                                    // 0x2A968
 		cur = player->get_actor();
@@ -1274,6 +1300,7 @@ void Party::u6_control_fixup()
 			if(old_t) old_t->u6_set_worktype_byte(1);                  // S15b-2a: 0x2A8DA gives the alias's T WT 1 (a non-member too)
 			game->get_map_window()->u6_centre_override(false);         // 0x2AA52/0x2AA6D: the centre = its X/Y
 			player->set_mapwindow_centered(true);                      // 0x2AA70: 0x1838C
+			if(game->is_orig_style()) game->get_scroll()->u6_prompt_due = true;
 			s = i;
 			break;
 		}
@@ -1290,6 +1317,7 @@ void Party::u6_control_fixup()
 		player->set_actor(member[0].actor);
 		game->get_map_window()->u6_centre_override(false);
 		player->set_mapwindow_centered(true);
+		if(game->is_orig_style()) game->get_scroll()->u6_prompt_due = true;
 	}
 	member[0].actor->set_worktype(ACTOR_WT_PLAYER);                    // 0x2AB69..0x2AB74
 }
@@ -1327,6 +1355,7 @@ void Party::u6_window_fixup(bool bits)
 		player->u6_cast_sel = i;
 		player->set_actor(member[i].actor, true);                       // EBF3 = 2C54 = i, 033B
 		centre(i, b->active() ? b->model().level : member[i].actor->get_z());
+		if(game->is_orig_style()) game->get_scroll()->u6_prompt_due = true;
 	};
 	if(player->u6_cast_sel > n)                                        // 0x2A8E4
 		return;
@@ -1356,7 +1385,10 @@ void Party::u6_window_fixup(bool bits)
 		const bool moved = player->u6_cast_sel != 0;
 		u6_party_mode();                                               // 0x13B62: 2C54 = 0
 		if(moved)                                                      // 0x13AE6: 2C5A = his record's level too (0xF: he is dead; the picks below leave it), 0x1838C
+		{
 			centre(0, b->active() ? b->model().Z(member[0].actor->get_actor_num()) : member[0].actor->get_z());
+			if(game->is_orig_style()) game->get_scroll()->u6_prompt_due = true;
+		}
 		if(live && !b->active()) return;                                // (a stop inside the redraw)
 	}
 	if(!player->in_party_mode() || !(t = sel()))                       // 0x2A968

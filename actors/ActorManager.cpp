@@ -690,7 +690,13 @@ Actor *ActorManager::get_actor(uint16 x, uint16 y, uint16 z, bool inc_surroundin
    if(actors[i]->x == x && actors[i]->y == y && actors[i]->z == z && actors[i] != excluded_actor
       && !(skip_deleted && (actors[i]->obj_n == 0 || U6ObjListBridge::get()->arma_ghost(i))) // (plan 112e: nor with their word back)
       && !U6ObjListBridge::get()->never_linked(i)) // [U6 orig] plan 112m: 0x1D03D linked no record whose word was 0
+   {
+     // [U6 orig] plan 129: 0x27463 - aboard, the members' records lie at 0,0 on level 0xF: nobody stands where they went aboard
+     Party *party = i != 0 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? Game::get_game()->get_party() : NULL;
+     if(party && party->is_in_vehicle() && !actors[i]->is_visible() && party->contains_actor(actors[i]))
+       continue;
      return actors[i];
+   }
   }
 
  if(inc_surrounding_objs)
@@ -1413,6 +1419,8 @@ inline void ActorManager::clean_temp_actor(Actor *actor)
    }
  { U6ObjListBridge::QuietNames quiet; DEBUG(0,LEVEL_INFORMATIONAL,"Removing Temp Actor #%d: %s (%x,%x,%x).\n", actor->id_n,tile_manager->lookAtTile(obj_manager->get_obj_tile_num(actor->obj_n)+actor->frame_n,0,false),actor->x,actor->y,actor->z); } // (plan 114a: no name of the original's)
  actor->obj_n = 0;
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   actor->frame_n = 0; // plan 129: the whole word goes - 0x2A4B6 counts a record by it, at the square it keeps
  // [U6 orig] plan 112f R1: 0x1AC65 clears the word only; after Armageddon a fixed number's worktype and square are read again:
  // 0x2AED5 / 0x2A3BA bring a record waiting for its schedule (0x81) back with its saved word, where it was deleted
  const bool keep = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && actor->id_n < 0xE0 && u6_reused_fixed(actor->id_n);

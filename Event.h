@@ -599,6 +599,7 @@ friend class Magic; // FIXME
  void u6_idle_map_cursor(); // [U6 orig] plan 109i-42 §220a: the idle TAB's map cursor (0x16D89, ds:0492 0 -> 1)
  bool u6_hidden_attack_key(bool tab);
  bool u6_prompt_was_hidden = false; // [U6 orig] §220h: the hidden state the last endAction cleared
+ int u6_drop_cx = 5, u6_drop_cy = 5; // plan 129: the map cursor's cell (0493 / 0494) as "Drop-" left it
  bool u6_drop_src_hidden = false; // §220h: Drop's object picked with no cursor (0492 0 kept by 0x30B6A), past the quantity
  bool u6_spell_hidden = false; // PB-4b-5c-1: a focus-0 spell's target read started with no cursor (until TAB / its end)
  sint8 u6_tk_focus = -1; // [U6 orig] 0x23EB2: interactive Telekinesis target, 0 hidden, 1 map, 2 panel, -1 untracked
@@ -648,7 +649,7 @@ friend class Magic; // FIXME
  sint8 u6_sdir_range = 7; // ds:0495
  void u6_seed_cell();
  void u6_move_cell(int dx, int dy);
- void u6_spell_step_cell(int dx, int dy);
+ void u6_spell_step_cell(int dx, int dy, bool screen = true);
  void u6_place_cell();
  bool u6_spell_dir_inv = false; // PB-4b-5c-3b-2a: the inventory focus (0492 2, 04C0 0x92) in a spell's direction read
  bool u6_spell_dir_retained = false; // PB-4b-5c-3b-2b-3: 0492 still 2 on party (0x171B7) or stats (0x1713C)
@@ -708,6 +709,11 @@ friend class Magic; // FIXME
  bool u6_map_pick_query(int x, int y, int z, int &rec, int &dark);
  bool u6_pick_is_black(uint16 x, uint16 y, Obj *obj); // plan 128: 0x15747's test, the picked square alone
  Obj *u6_pick_ignored(int x, int y, int z, Obj *found); // plan 128
+ void u6_cursor_screen(); // plan 129: 0x1297E(1) after a taken step of the map cursor or a TAB
+ int u6_cursor_focus();
+ int u6_tab_before(const SDL_Event *e); // (-1: no TAB)
+ void u6_tab_after(int before, unsigned screens);
+ Obj *u6_look_part(int x, int y, int z); // plan 129
  Actor *u6_pick_man(int x, int y, int z, Actor *found); // plan 128: of several on the square the one 0x2B8E1 names
  bool u6_map_pick_rec(int x, int y, int z); // 0x15747's map branch on the model (kept when the model cannot say: false)
  void u6_pick_command(char cmd); // §246: Get 0x30F85 / Use 0x35809 / Look 0x302F7's own B6B3 changes on the model

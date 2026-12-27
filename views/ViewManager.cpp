@@ -1617,14 +1617,22 @@ void ViewManager::u6_panel_refresh()
  struct U6Pixel { ~U6Pixel() { Event *e = Game::get_game()->get_event(); if(e->u6_focus2()) e->u6_panel_pixel(); } } u6_pixel;
  // plan 115a: the original ran this right after the 033A + 1 (u6_set_033a), not before this command
  struct U6Again { View *v; bool was; ~U6Again() { if(v && !was && v->needs_redraw()) U6DrvBlock::panel_again(); } } u6_again = { u6_v, u6_v && u6_v->needs_redraw() };
- if(u6_oob >= 0 && game_type == NUVIE_GAME_U6) // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x13A67 (033A) 04B3 = 2CC3 >= 0 (13A67.c 9-12)
+ // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x13A67 (033A) 04B3 = 2CC3 >= 0 (13A67.c 9-12); plan 129: a member's removal lowers 2CC3 and leaves
+ // 04B3 (Party::u6_refit_view) - put right here; no test against 8E50
+ if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
    {
-    sint8 solo = Game::get_game()->get_player()->u6_solo_member();
+    const sint8 solo = Game::get_game()->get_player()->u6_solo_member();
+    View *lv = u6_logical ? u6_logical : current_view;
     if(solo >= 0 && solo < (sint8)party->get_party_size())
       {
+       const bool other = u6_oob >= 0 || (lv && lv->get_party_member_num() != (uint8)solo);
        u6_oob_clear("solo at the refresh");
-       View *lv = u6_logical ? u6_logical : current_view;
-       if(lv) lv->set_party_member((uint8)solo);
+       if(lv && other) lv->set_party_member((uint8)solo);
+      }
+    else if(solo >= 0 && u6_oob != solo)
+      {
+       Actor *a; std::string name, why;
+       if(u6_oob_panel(solo, a, name, why)) u6_oob = solo;
       }
    }
  if(u6_logical) // [U6 orig] plan 109 §513 W6-1b-1b-i: 0x13A67 draws 04C0's panel over the one 0x2F969 left

@@ -3897,6 +3897,8 @@ static int nscript_u6_sched_live(lua_State *L)
    bool on = U6ObjListBridge::sched_live_on() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && b->active();
    if(lua_gettop(L) < 1) { lua_pushboolean(L, on); return 1; }
    const char *op = luaL_checkstring(L, 1);
+   if(!strcmp(op, "prompt")) { if(Game::get_game()->is_orig_style()) Game::get_game()->get_scroll()->u6_prompt_due = true; return 0; } // plan 129: ds:033B = 1
+   if(!strcmp(op, "quiet")) { Game::get_game()->get_scroll()->u6_quiet_text(luaL_checkstring(L, 2)); return 0; } // plan 129: a text without it
    if(!strcmp(op, "code")) // plan 113s S3: a function of U6RefCode's guards is entered; false: stopped
    {
       const char *f = luaL_checkstring(L, 2);
@@ -6159,6 +6161,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         for(int y=0;y<200;y++) for(int x=0;x<320;x++) { std::map<uint32,int>::const_iterator k=first.find(sc->selftest_raw((uint16)(x+g->get_game_x_offset()),(uint16)(y+g->get_game_y_offset()))); snprintf(e,sizeof(e),"%02x",k==first.end()?0xFF:k->second); s+=e; }
         for(int i=0;i<256;i++) { snprintf(e,sizeof(e),"%02x",first[sc->selftest_colour((uint8)i)]); s+=e; }
         lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"view-light")) { uint8 l; if(!b->view_light_byte(l)) return 0; lua_pushinteger(L,l); return 1; } // plan 129 (test only, read-only): ds:2C55
     else if(!strcmp(op,"light-map")) { // plan 117 (test only): the light of the 11 x 11 cells, nuvie's screen and the model's view; [2] true: a frame first
         if(lua_toboolean(L,2)) g->get_gui()->Display();
         uint8 v[121]; const bool now=b->view_lights(v); std::string s=now?"1 ":"0 "; char e[4];
@@ -9063,7 +9066,7 @@ static int nscript_player_set_actor(lua_State *L)
 	Actor *actor = nscript_get_actor_from_args(L, 1);
 
 	if(actor && actor != player->get_actor())
-		player->update_player(actor);
+		player->update_player(actor, lua_toboolean(L, 2) != 0); // (true: the worktypes stay, 0x13AE6)
 
 	return 0;
 }

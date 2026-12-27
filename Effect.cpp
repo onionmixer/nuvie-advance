@@ -1208,6 +1208,14 @@ public:
     void detach_owner() { owner=NULL; clear_target(); stop_timer(); }
 };
 
+/* [U6 orig] plan 129: the screens that dissolve (0x18F86 with 2A48, a gate, the night) are the graphics driver's, in its own order: no
+   game random number is used (as plan 109i-42 #81's fades) */
+static FadeEffect *u6_output_fade(FadeEffect *f)
+{
+    if(Game::get_game()->get_game_type()==NUVIE_GAME_U6) f->u6_output_pixels();
+    return f;
+}
+
 /* The TimedAdvance is started after the fade-out completes. */
 SleepEffect::SleepEffect(std::string until)
                          : timer(NULL),
@@ -1218,7 +1226,7 @@ SleepEffect::SleepEffect(std::string until)
 {
     stop_time = until;
     this->pause_user();
-    watched_fade=new FadeEffect(FADE_PIXELATED, FADE_OUT);
+    watched_fade=u6_output_fade(new FadeEffect(FADE_PIXELATED, FADE_OUT));
     effect_manager->watch_effect(this,watched_fade,game->get_game_type()==NUVIE_GAME_U6);
 }
 
@@ -1231,7 +1239,7 @@ SleepEffect::SleepEffect(uint8 to_hour)
                          stop_time("")
 {
     this->pause_user();
-    watched_fade=new FadeEffect(FADE_PIXELATED, FADE_OUT);
+    watched_fade=u6_output_fade(new FadeEffect(FADE_PIXELATED, FADE_OUT));
     effect_manager->watch_effect(this,watched_fade,game->get_game_type()==NUVIE_GAME_U6);
 }
 
@@ -1352,7 +1360,7 @@ uint16 SleepEffect::callback(uint16 msg, CallBack *caller, void *data)
     if(hour == stop_hour && minute >= stop_minute)
     {
         if(u6) phase=FADE_IN_PENDING;
-        watched_fade=new FadeEffect(FADE_PIXELATED, FADE_IN);
+        watched_fade=u6_output_fade(new FadeEffect(FADE_PIXELATED, FADE_IN));
         effect_manager->watch_effect(this,watched_fade,u6);
     }
 
@@ -1730,14 +1738,14 @@ FadeObjectEffect::FadeObjectEffect(Obj *obj, FadeDirection dir)
     SDL_Surface *capture = game->get_map_window()->get_sdl_surface();
     if(fade_dir == FADE_IN) // fading IN to object, so fade OUT from capture
     {
-        watched_fade = new FadeEffect(FADE_PIXELATED, FADE_OUT, capture);
+        watched_fade = u6_output_fade(new FadeEffect(FADE_PIXELATED, FADE_OUT, capture));
         effect_manager->watch_effect(this, watched_fade, game->get_game_type()==NUVIE_GAME_U6);
         obj_manager->add_obj(fade_obj, OBJ_ADD_TOP);
         game->get_map_window()->updateBlacking(); // object is likely a moongate
     }
     else if(fade_dir == FADE_OUT)
     {
-        watched_fade = new FadeEffect(FADE_PIXELATED, FADE_OUT, capture, 0, 0, game->get_map_window()->get_win_area()*1058); //was 128000
+        watched_fade = u6_output_fade(new FadeEffect(FADE_PIXELATED, FADE_OUT, capture, 0, 0, game->get_map_window()->get_win_area()*1058)); //was 128000
         effect_manager->watch_effect(this, watched_fade, game->get_game_type()==NUVIE_GAME_U6);
 //        obj_manager->remove_obj(fade_obj);
         game->get_map_window()->updateBlacking();
@@ -1781,7 +1789,7 @@ VanishEffect::VanishEffect(bool pause_user)
                          : input_blocked(pause_user)
 {
     SDL_Surface *capture = game->get_map_window()->get_sdl_surface();
-    watched_fade = new FadeEffect(FADE_PIXELATED, FADE_OUT, capture);
+    watched_fade = u6_output_fade(new FadeEffect(FADE_PIXELATED, FADE_OUT, capture));
     effect_manager->watch_effect(this, watched_fade, game->get_game_type()==NUVIE_GAME_U6);
     SDL_FreeSurface(capture);
 

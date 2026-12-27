@@ -103,7 +103,7 @@ class Player
  bool save(NuvieIO *objlist);
 
  Actor *find_actor();
- void update_player(Actor *next_player);
+ void update_player(Actor *next_player, bool preserve_worktype=false);
 
  bool is_mapwindow_centered()            { return(mapwindow_centered); }
  void set_mapwindow_centered(bool state, bool refresh = true);

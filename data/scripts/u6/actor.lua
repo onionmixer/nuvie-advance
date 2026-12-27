@@ -1339,6 +1339,7 @@ function actor_wound_msg(actor, lead)
 	
 	if s ~= nil then
 		print(s)
+		if U6_SCROLL_OUTPUT == 0 then u6_sched_live("prompt") end -- [U6 orig] plan 129: 0x2C9D5 - 033B = 1 though a foe's spell holds the text back
 	end
 end
 
@@ -1590,7 +1591,9 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
       local lf, lraw = u6_latched_target()
       if lf ~= nil then foe = lf; latched_raw = lraw end
    end
-	if foe ~= nil and foe.actor_num == attacker.actor_num then
+	-- [U6 orig] plan 129: only B6B3 itself is compared with the attacker (0x2D865:41); a part of his own (the ship's bow, >= 0x100)
+	-- [U6 orig] goes on to 0x2D13D: its range, roll, shot and sound, no damage (0x2D13D:183 / 191)
+	if foe ~= nil and foe.actor_num == attacker.actor_num and not u6_shadow_active() then
 		print("\n"..attacker.name.." is try to attack itself. Report me!\n")  -- this shouldn't happen
 		return
 	end
@@ -1744,9 +1747,9 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
       
       if foe ~= nil and foe.luatype == "actor" then
          if weapon_quality == 0x50 and g_u6_spell_result == 0xfe then
-            print(Actor.u6_name(foe) .. " is charmed.\n")
+            u6_sched_live("quiet", Actor.u6_name(foe) .. " is charmed.\n") -- plan 129: these two leave 033B alone (2D13D.c:133-140)
          elseif weapon_quality == 0x45 and g_u6_spell_result == 0 then
-            print(Actor.u6_name(foe) .. " is paralyzed.\n")
+            u6_sched_live("quiet", Actor.u6_name(foe) .. " is paralyzed.\n")
          end
       end
       u6_win_close() -- [U6 orig] 0x2D58A-0x2D58D after the messages
@@ -2478,8 +2481,7 @@ function actor_update_all()
    if selected_actor ~= nil and not u6_is_aboard() and (in_roster or selected_actor == Actor.get_player_actor()) then --swap player to next party member with 'command' combat worktype. (S15b-2a: the alias too)
     local old_player = Actor.get_player_actor()
 	if selected_actor.actor_num ~= old_player.actor_num then u6_sched_live("code", "select") end -- plan 113s S3c-1: 0x13AF3 (0x2AE7E's 0x13AE6)
-	player_set_actor(selected_actor)
-	old_player.wt = WT_PLAYER --reset worktype to player as it gets changed to follow in Player::set_actor() :-(
+	player_set_actor(selected_actor, true) -- [U6 orig] plan 129: 0x13AE6 writes no worktype (the one left may have had 1: the attack spell window)
    end
    
 	u6_sched_live("turnend") -- plan 113s S3c-2: 0x2AB7A ends here, 0x1312A is 0x13C64's own call
@@ -4312,8 +4314,10 @@ function egg_hatched(x, y, z, evil_spawned)
    local dir = u6_direction_from_pixels((y - cy) * 16 + 0x58, (x - cx) * 16 + 0x58)
    if math.random(0, 3) ~= 0 then
       local shamino = Actor.get(3)
+      local sx, sy = 0, 0 -- [U6 orig] plan 129: 0x2AFFB reads his record - aboard (0x27463) it is at 0,0, whatever the level
+      if shamino ~= nil and party_is_in_vehicle() == false then sx, sy = shamino.x, shamino.y end
       if shamino ~= nil and shamino.in_party == true and shamino.alive == true
-         and math.max(math.abs(shamino.x - cx), math.abs(shamino.y - cy)) < 6 then
+         and math.max(math.abs(sx - cx), math.abs(sy - cy)) < 6 then
          print("Shamino says, \"I hear something to the "..(u6_dir_names[dir] or "nowhere").."!\"\n")
       end
    end

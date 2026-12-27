@@ -678,7 +678,7 @@ Obj *MapWindow::get_objAtCursor(bool for_use /* = false */)
 
 Obj *MapWindow::get_objAtCoord(MapCoord coord, bool top_obj, bool include_ignored_objects, bool for_use /* = false */)
 {
-    if (tile_is_black(coord.x, coord.y))
+    if (game_type == NUVIE_GAME_U6 ? game->get_event()->u6_pick_is_black(coord.x, coord.y, NULL) : tile_is_black(coord.x, coord.y)) // (plan 129)
         return NULL; // nothing to see here. ;)
 
     Obj *obj = obj_manager->get_obj(coord.x, coord.y, coord.z, top_obj, include_ignored_objects);
@@ -707,7 +707,9 @@ Actor *MapWindow::get_actorAtCursor()
 {
  //Actor *actor;
 
- if(tmp_map_buf[(cursor_y+TMP_MAP_BORDER) * tmp_map_width + (cursor_x+TMP_MAP_BORDER)] == 0) //black area
+ const MapCoord c = get_cursorCoord(); // [U6 orig] plan 129: the original's own view decides (0x15747), also for a man inside a wall (Sherry): u6_pick_is_black
+ if(game_type == NUVIE_GAME_U6 ? game->get_event()->u6_pick_is_black(c.x, c.y, NULL)
+    : tmp_map_buf[(cursor_y+TMP_MAP_BORDER) * tmp_map_width + (cursor_x+TMP_MAP_BORDER)] == 0) //black area
    return NULL; // nothing to see here. ;)
 
  return actor_manager->get_actor(WRAPPED_COORD(cur_x + cursor_x,cur_level), cur_y + cursor_y, cur_level);
@@ -1963,6 +1965,7 @@ bool MapWindow::u6_effect_screen(int n)
 	U6ObjListBridge *bridge = U6ObjListBridge::get();
 	unsigned generation = bridge->generation();
 	bool active = bridge->active();
+	u6_screens++;
 	u6_hit_rain_screen(true, n);
 	if(n != 0 && bridge->effect_exchange() != 0) bridge->code_use(U6ObjListBridge::CodeFate::EXCHANGE); // plan 113s S3c-2c: 0x12C2F
 	bool exchange = n != 0 && bridge->effect_exchange() != 0;
@@ -3232,6 +3235,11 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 				look_obj = obj_manager->get_obj(wx , wy, cur_level);
 				if(game->get_game_type() == NUVIE_GAME_U6)
 					look_obj = event->u6_pick_ignored(wx, wy, cur_level, look_obj);
+				if(Obj *part = look_actor ? event->u6_look_part(wx, wy, cur_level) : NULL) // plan 129
+				{
+					look_actor = NULL;
+					look_obj = part;
+				}
 				moveCursor(WRAP_VIEWP(cur_x,wx,map_width), wy - cur_y);
 			}
 				wait_for_mousedown(button);

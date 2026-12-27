@@ -244,6 +244,33 @@ void ActionShowStats(int const *params)
 		VIEW_MANAGER->open_portrait_gump(party_member);
 }
 
+/* [U6 orig] plan 129: 0x16399:384-435 takes the panel's keys by ds:04C0's page (ds:098B 0, no conversation) - one with nothing to do there is
+ * returned as it is, a key that is no command: "what?" at the loop, the waiting command's own otherwise, as every unbound key */
+static void u6_wrong_panel_key()
+{
+	if(GAME->get_game_type() == NUVIE_GAME_U6 && !GAME->is_new_style() && !GAME->get_converse()->running())
+		GAME->get_keybinder()->handle_wrong_key_pressed();
+}
+
+static bool u6_party_page() // (04C0 = 0x91)
+{
+	return GAME->get_game_type() == NUVIE_GAME_U6 && !GAME->is_new_style() && !GAME->get_converse()->running()
+	       && VIEW_MANAGER->u6_logical_view() == (View *)VIEW_MANAGER->get_party_view();
+}
+
+// + / - on the party list (416-425): 0x94 with 07CC < 8E50 - 5 / 0x93 with 07CC != 0 scroll it, else no key of the page's
+static bool u6_party_page_scroll(int step)
+{
+	if(!u6_party_page())
+		return false;
+	const int row = VIEW_MANAGER->get_party_view()->u6_row_offset();
+	if(step > 0 ? row < (int)PARTY->get_party_size() - 5 : row != 0)
+		EVENT->u6_raw_panel(step > 0 ? 0x94 : 0x93);
+	else
+		u6_wrong_panel_key();
+	return true;
+}
+
 void ActionInventory(int const *params)
 {
 	if(EVENT->is_looking_at_spellbook())
@@ -283,11 +310,17 @@ void ActionInventory(int const *params)
 			VIEW_MANAGER->open_container_view(PARTY->get_actor(params[0] -1));
 		}
 	}
+	else
+		u6_wrong_panel_key(); // (0x13B + i, i >= 8E50)
 }
 
 void ActionPartyView(int const *params)
 {
-	if(!EVENT->using_control_cheat())
+	if(EVENT->using_control_cheat())
+		return;
+	if(u6_party_page())
+		u6_wrong_panel_key();
+	else
 		VIEW_MANAGER->set_party_mode();
 }
 
@@ -304,6 +337,8 @@ static bool u6_b6b3_panel_key()
 void ActionNextPartyMember(int const *params)
 {
 	if(EVENT->using_control_cheat())
+		return;
+	if(u6_party_page_scroll(1))
 		return;
 	if(!GAME->is_new_style())
 	{
@@ -336,6 +371,8 @@ void ActionNextPartyMember(int const *params)
 void ActionPreviousPartyMember(int const *params)
 {
 	if(EVENT->using_control_cheat())
+		return;
+	if(u6_party_page_scroll(-1))
 		return;
 	if(!GAME->is_new_style())
 	{
@@ -408,6 +445,8 @@ void ActionToggleView(int const *params)
 			ACTOR_VIEW->open_inventory();
 		else if(VIEW_MANAGER->get_current_view() == INVENTORY_VIEW && !INVENTORY_VIEW->is_picking_pocket())
 			VIEW_MANAGER->set_actor_mode(true);
+		else if(u6_party_page())
+			u6_wrong_panel_key(); // ('*' is no key of the party list's)
 	}
 }
 

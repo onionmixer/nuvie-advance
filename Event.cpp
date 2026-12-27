@@ -249,9 +249,12 @@ bool Event::u6_idle_input_poll()
     {
       // [U6 orig] plan 109i-43: the rest owns the game (its own 0x1CB82 / 0x12C6C), the input loop is not running
       if(U6ObjListBridge::get()->rest_owner || U6ObjListBridge::get()->xray_owner || U6ObjListBridge::get()->view_owner) return true;
+      // [U6 orig] plan 129: 0x15541's 033E = 1 stands before its 0x12C6C, which puts it back to 0. While nuvie's animations wait
+      // (a dissolving screen: the original reads no key then) neither happens - a 1 left here moved the men at the turn's first pass
+      if(game->anims_paused()) return true;
       U6ObjListBridge::get()->effect_input_idle();
-      if(!game->anims_paused() && U6ObjListBridge::get()->effect_dispatch()==U6ObjListBridge::EFFECTS_REFUSED) return false;
-      if(!game->anims_paused()) U6ObjListBridge::get()->palette_tick(); // [U6 orig] plan 109 S6-0: 0x15553 0x114D0 after 0x12C6C
+      if(U6ObjListBridge::get()->effect_dispatch()==U6ObjListBridge::EFFECTS_REFUSED) return false;
+      U6ObjListBridge::get()->palette_tick(); // [U6 orig] plan 109 S6-0: 0x15553 0x114D0 after 0x12C6C
       return true;
     }
     if(keys.size()>=65536) return true; // truncated/continually changing queue: retain the previous state
@@ -636,6 +639,8 @@ bool Event::update() {
       continue;
     u6_use_tail(false); // plan 118: (the last event answered a Use's question)
     u6_command_checkpoint(); // [U6 orig] plan 109 §513 2b-1: 0x13A67 before the command read
+    const int tab = u6_tab_before(&event);
+    const unsigned screens = map_window->u6_screens;
     GUI_status result=gui->HandleEvent(&event);
     if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
     switch (result) {
@@ -644,6 +649,7 @@ bool Event::update() {
           game->quit();
           return false;
         }
+        u6_tab_after(tab, screens);
         if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
         if(!game->playing()) return false; // (plan 113a: the keys after a confirmed exit are not commands)
         break;
@@ -651,7 +657,10 @@ bool Event::update() {
       case GUI_QUIT : game->quit();
         return false;
 
-      default : break;
+      default :
+        u6_tab_after(tab, screens); // (a panel took it)
+        if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
+        break;
     }
   }
 
@@ -1225,6 +1234,9 @@ bool Event::u6_map_pick_query(int x, int y, int z, int &rec, int &dark) {
 /* [U6 orig] plan 128: 0x15747 asks only whether the picked square itself is shown (E567 / D7F5) - a thing whose right or lower
  * neighbour square is black is picked all the same (nuvie's own test hides it) */
 bool Event::u6_pick_is_black(uint16 x, uint16 y, Obj *obj) {
+  int rec = -1, dark = 0;
+  if (game->is_orig_style() && !game->using_hackmove() && u6_map_pick_query(x, y, map_window->get_cursorCoord().z, rec, dark)) // plan 129: also a square no light reaches (0x1BC), which nuvie draws over
+    return rec < 0 && dark;
   return map_window->tile_is_black(x, y, game_type_u6() ? NULL : obj);
 }
 
@@ -1250,6 +1262,18 @@ Actor *Event::u6_pick_man(int x, int y, int z, Actor *found) {
     return found;
   Actor *a = game->get_actor_manager()->get_actor((uint8) rec);
   return a && a->is_visible() ? a : found;
+}
+
+/* [U6 orig] plan 129: 0x302F7:62-68 - a picked part (>= 0x100: the ship's bow, a dragon's wing) is looked at as a thing, not as the one it
+ * belongs to; only a tangle vine's 0x1AE and the bodies 0x18D..0x18F are resolved. NULL: not a part */
+Obj *Event::u6_look_part(int x, int y, int z) {
+  int rec, dark;
+  if (map_window->get_interface() != INTERFACE_NORMAL || !u6_map_pick_query(x, y, z, rec, dark) || rec < 0x100)
+    return NULL;
+  bool ok = false;
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  const int r = b->pick_transform('L', rec, x, y, player->u6_aboard(), false, ok);
+  return ok && r >= 0x100 ? b->command_obj(rec) : NULL;
 }
 
 bool Event::u6_map_pick_rec(int x, int y, int z) {
@@ -1546,8 +1570,28 @@ bool Event::move(sint16 rel_x, sint16 rel_y) {
           break; // range 7 covers the entire 11x11 viewport
         map_window->moveCursorRelative(rel_x, rel_y);
         map_window->u6_cursor_cell(cx, cy);
-        if (cx == nx && cy == ny)
+        if (cx == nx && cy == ny) {
           u6_store_cell(cx, cy);
+          u6_cursor_screen();
+        }
+        break;
+      }
+      if (game_type_u6() && game->is_orig_style() && map_window->get_interface() == INTERFACE_NORMAL
+          && !needs_dir && !input.get_direction && map_window->get_show_cursor() && !input.select_from_inventory) {
+        // plan 129: any other free map cursor (Drop's "Location: ", Move's "To "): 0x16ACA-0x16B35, the range 7
+        int cx, cy;
+        map_window->u6_cursor_cell(cx, cy);
+        const int nx = cx + rel_x, ny = cy + rel_y;
+        if (nx < 0 || nx > 10 || ny < 0 || ny > 10)
+          break;
+        map_window->moveCursorRelative(rel_x, rel_y);
+        map_window->u6_cursor_cell(cx, cy);
+        if (last_mode == DROP_MODE && !drop_obj) {
+          u6_drop_cx = cx;
+          u6_drop_cy = cy;
+        }
+        if (cx == nx && cy == ny)
+          u6_cursor_screen();
         break;
       }
       map_window->moveCursorRelative(rel_x, rel_y);
@@ -1728,7 +1772,7 @@ bool Event::u6_seance_talk(Actor *actor) {
 
 bool Event::talk_cursor() {
   Actor *actor = map_window->get_actorAtCursor();
-  if (actor && input.actor->is_visible())
+  if (actor && actor->is_visible())
     return talk(actor);
   return talk(map_window->get_objAtCursor());
 }
@@ -2312,7 +2356,7 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
   // [U6 orig] plan 109 §513 W6-1b-6a-2c-4: after the latch 0x35809 has no visibility test and names every record (28-36),
   // then the usable test (39-41: "\nNot usable\n")
   const bool latched = u6_use_latched;
-  const bool blk = !latched && map_window->tile_is_black(x, y);
+  const bool blk = !latched && u6_pick_is_black(x, y, NULL);
 
   if (!blk && (latched || aboard_refused || usecode->has_usecode(actor))) {
     if (game->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_HORSE_WITH_RIDER)
@@ -2428,7 +2472,34 @@ bool Event::use(MapCoord coord) {
     }
   }
 
-  if (!map_window->tile_is_black(coord.x, coord.y)) {
+  /* [U6 orig] plan 129: 0x35809:14-28 - a picked part (a dragon's wing ..) is turned into the one it belongs to, and he into the thing
+   * under his own square (0x2FFA9); the range is measured to the aimed square */
+  int prec, pdark;
+  if (game_type_u6() && map_window->get_interface() == INTERFACE_NORMAL && !player->u6_aboard()
+      && u6_map_pick_query(coord.x, coord.y, coord.z, prec, pdark) && prec >= 0x100) {
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    Obj *part = b->command_obj(prec);
+    bool ok = false;
+    const int r = part && part->is_actor_obj() ? b->pick_transform('U', prec, coord.x, coord.y, false, false, ok) : -1;
+    if (ok && r < 0) {
+      scroll->display_string("nothing\n");
+      endAction(true);
+      return true;
+    }
+    if (ok && r < 0x100) {
+      Actor *a = game->get_actor_manager()->get_actor((uint8) r);
+      if (usecode->has_usecode(a))
+        return use(a, coord.x, coord.y);
+      scroll->display_string(actor_text_name(a));
+      scroll->display_string("\n\nNot usable\n");
+      endAction(true);
+      return true;
+    }
+    if (Obj *o = ok ? b->command_obj(r) : NULL)
+      return use(o, &coord);
+  }
+
+  if (!u6_pick_is_black(coord.x, coord.y, NULL)) {
     Actor *actor = u6_pick_man(coord.x, coord.y, coord.z, game->get_actor_manager()->get_actor(coord.x, coord.y, coord.z));
     Obj *obj = map_window->get_objAtCoord(coord, OBJ_SEARCH_TOP, OBJ_EXCLUDE_IGNORED, true);
 
@@ -2881,6 +2952,10 @@ bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Ac
     if (mode == LOOK_MODE && input.u6_map_pick)
       obj = u6_pick_ignored(x, y, z, obj);
     actor = u6_pick_man(x, y, z, actor);
+    if (Obj *part = actor && mode == LOOK_MODE ? u6_look_part(x, y, z) : NULL) {
+      actor = NULL;
+      obj = part;
+    }
   } // (a held click's two were picked at the press: MapWindow::MouseDown)
 
   if (obj && obj->is_on_map() && ((obj->status & OBJ_STATUS_INVISIBLE) || u6_pick_is_black(x, y, obj))) {
@@ -2894,7 +2969,7 @@ bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Ac
   if (game->user_paused())
     return false;
 
-  if (map_window->tile_is_black(x, y))
+  if (u6_pick_is_black(x, y, NULL))
     scroll->display_string("Thou dost see darkness.\n");
   else if (actor && actor->is_visible())
     display_prompt = !look(actor);
@@ -4955,6 +5030,8 @@ void Event::u6_drop_ask_location() {
     select_target(l.x, l.y, l.z);
     return;
   }
+  if (game_type_u6() && mode == INPUT_MODE && map_window->get_show_cursor()) // plan 129: 0493 / 0494 stay where "Drop-" left them
+    map_window->moveCursorRelative(u6_drop_cx - 5, u6_drop_cy - 5);
   // [U6 orig] plan 109i-42 §220h: 0x30B6A keeps ds:0492 = 0 (no cursor) if the object was picked with none
   if (u6_drop_src_hidden && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && mode == INPUT_MODE) {
     map_window->set_show_cursor(false);
@@ -5574,7 +5651,7 @@ bool Event::u6_peer_key(const SDL_Keysym &key, char ascii) {
       u6_store_cell(5, 5);
     u6_b6d9 = d;
     const int cx = u6_sdir_cx, cy = u6_sdir_cy;
-    u6_spell_step_cell(dx, dy);
+    u6_spell_step_cell(dx, dy, false);
     if (cx != u6_sdir_cx || cy != u6_sdir_cy) { // (a refused step draws nothing)
       map_window->set_overlay(NULL);
       u6_place_cell();
@@ -7013,6 +7090,7 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
           u6_sdir_cx = nx;
           u6_sdir_cy = ny;
         }
+        u6_cursor_screen();
       }
       return true;
     }
@@ -9520,6 +9598,7 @@ bool Event::drop_start() {
   drop_x = drop_y = -1;
   u6_drop_cmd = true; // [U6 orig] a Drop command; MapWindow's inventory-to-map drag clears it
   u6_drop_src_hidden = false; // §220h
+  u6_drop_cx = u6_drop_cy = 5;
 
 //    get_obj_from_inventory(some actor, "Drop-");
 //    get_obj_from_inventory("Drop-");
@@ -10210,6 +10289,13 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       if (prompt_in_endAction && game_type_u6() && input.obj->is_on_map())
         search(input.obj, &u6_look_at);
       endAction(prompt_in_endAction);
+    } else if (Obj *part = input.type == EVENTINPUT_MAPCOORD && input.actor && input.u6_map_pick && input.loc
+                           ? u6_look_part(input.loc->x, input.loc->y, input.loc->z) : NULL) {
+      u6_look_at = MapCoord(input.loc->x, input.loc->y, input.loc->z);
+      const bool more = look(part);
+      if (more)
+        search(part, &u6_look_at);
+      endAction(more);
     } else if (input.type == EVENTINPUT_MAPCOORD && input.actor && input.actor->is_visible()) {
       bool prompt = !look(input.actor);
       endAction(prompt);
@@ -11605,6 +11691,8 @@ void Event::u6_icon_prompt_focus(int prev) {
 void Event::u6_icon_place_cell() {
   map_window->centerCursor();
   map_window->moveCursorRelative(u6_icon_cx - 5, u6_icon_cy - 5);
+  u6_drop_cx = u6_icon_cx; // (plan 129: Drop's second read starts there)
+  u6_drop_cy = u6_icon_cy;
 }
 
 /* [U6 orig] plan 109i-42 §220m: ds:E709 is set only when the inventory panel (0x92) is drawn (0x1E2B5: roster[04B3],
@@ -11825,6 +11913,7 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
       if (u6_cursor_active())
         u6_store_cell(nx, ny);
       map_window->moveCursorRelative(u6_dir_step_x[dir], u6_dir_step_y[dir]);
+      u6_cursor_screen();
     }
     return true;
   }
@@ -13457,6 +13546,7 @@ bool Event::u6_ench_focus1_key(const SDL_Event *event) {
     u6_cast_cy = (sint8) ny;
     map_window->moveCursorRelative(u6_dir_step_x[dir], u6_dir_step_y[dir]);
     u6_store_cell(nx, ny);
+    u6_cursor_screen();
     return true;
   }
   const int dch = sym == SDLK_KP_5 ? -1 : u6_key_ascii(event);
@@ -14875,6 +14965,7 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
     u6_prompt_no_cursor = false;
     input.get_direction = false; // [U6 orig] §220e: 0x16DD1 0495 = 7 - Get / Move / Use get a free cursor (any square)
     map_window->centerCursor(); // 0x16DC9: 0493 = 0494 = 5 with either focus
+    u6_drop_cx = u6_drop_cy = 5;
     if (view_manager->get_current_view() == iv) { // 0x16DA6: the inventory focus (0492 = 2), the panel kept
       iv->set_show_cursor(true);
       iv->grab_focus();
@@ -15713,10 +15804,43 @@ void Event::u6_move_cell(int dx, int dy) {
   u6_sdir_cx = nx;
   u6_sdir_cy = ny;
   u6_place_cell();
+  u6_cursor_screen();
+}
+
+/* [U6 orig] plan 129: 0x16B2C / 0x16D9B: a step of the map cursor that is taken, and a TAB that leaves a cursor, draw the view
+ * (0x1297E(1): in the rain its 200 random numbers); a refused step and a panel's own cursor do not */
+void Event::u6_cursor_screen() {
+  if (game_type_u6() && U6ObjListBridge::get()->active() && map_window->get_interface() == INTERFACE_NORMAL)
+    map_window->u6_effect_screen(1);
+}
+
+// the focus as shown: 1 the map cursor, 2 a panel's, 0 none (ds:0492)
+int Event::u6_cursor_focus() {
+  if (!game_type_u6())
+    return 0;
+  if (map_window->get_show_cursor() || map_window->get_show_use_cursor())
+    return 1;
+  InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  return (iv && iv->get_show_cursor()) || (av && av->get_show_cursor()) ? 2 : 0;
+}
+
+int Event::u6_tab_before(const SDL_Event *e) {
+  if (!game_type_u6() || e->type != SDL_KEYDOWN)
+    return -1;
+  const bool tab = e->key.keysym.sym == SDLK_TAB && !(e->key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT | KMOD_GUI));
+  return tab || keybinder->GetActionKeyType(keybinder->get_ActionType(e->key.keysym)) == TOGGLE_CURSOR_KEY ? u6_cursor_focus() : -1;
+}
+
+void Event::u6_tab_after(int before, unsigned screens) {
+  if (before < 0 || screens != map_window->u6_screens) // (Peer's own TAB has drawn already)
+    return;
+  if (u6_cursor_focus() != 0) // (0x16DDF, 0x279B: any TAB that ends with a cursor, one the panel refuses too)
+    u6_cursor_screen();
 }
 
 // [U6 orig] 0x16ACA-0x16B29: bounds first, then the signed range from the view centre.
-void Event::u6_spell_step_cell(int dx, int dy) {
+void Event::u6_spell_step_cell(int dx, int dy, bool screen) {
   int cx, cy;
   map_window->u6_cursor_cell(cx, cy);
   const int nx = (u6_cell_known ? u6_sdir_cx : cx) + dx;
@@ -15726,8 +15850,11 @@ void Event::u6_spell_step_cell(int dx, int dy) {
     return;
   map_window->moveCursorRelative(nx - cx, ny - cy);
   map_window->u6_cursor_cell(cx, cy);
-  if (cx == nx && cy == ny)
+  if (cx == nx && cy == ny) {
     u6_store_cell(cx, cy);
+    if (screen)
+      u6_cursor_screen();
+  }
 }
 
 void Event::u6_place_cell() {

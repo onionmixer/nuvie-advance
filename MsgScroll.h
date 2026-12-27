@@ -264,6 +264,7 @@ private:
  virtual void display_prompt();
  // [U6 orig] plan 126: ds:033B - the main loop prints "\n%s:\n%>" once, after the others' turns (0x145FD 0x2AB7A, 0x14603 0x1312A, 0x14611)
  bool u6_prompt_due = false;
+ void u6_quiet_text(const char *s) { const bool kept = just_displayed_prompt; display_string(s); just_displayed_prompt = kept; } // plan 129: a text of the turns that leaves 033B alone
  void command_prompt(); // a command's end: U6 (original style) sets 033B, else the line break and the prompt at once
  bool u6_prompt_show(); // 0x14618: true when printed (not in a talk, a line input or a page's wait: still due)
  virtual void display_converse_prompt();

@@ -1790,11 +1790,11 @@ void Player::attack(MapCoord target, Actor *target_actor)
 }
 
 // Switch to controlling another actor
-void Player::update_player(Actor *next_player)
+void Player::update_player(Actor *next_player, bool preserve_worktype)
 {
     MsgScroll *scroll = Game::get_game()->get_scroll();
     bool same_actor = (next_player == get_actor());
-    set_actor(next_player); // redirects to ActorManager::set_player()
+    set_actor(next_player, preserve_worktype); // redirects to ActorManager::set_player()
     set_mapwindow_centered(true);
 
     if(!scroll->can_display_prompt() && same_actor)

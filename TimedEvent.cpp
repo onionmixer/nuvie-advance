@@ -536,8 +536,10 @@ void TimedPartyMove::change_location()
         if(mapwindow_capture) // could check this or moongate again
         {
             // start fade-to
-            effect_mgr->watch_effect(this, /* call me */
-                                     new FadeEffect(FADE_PIXELATED, FADE_OUT, mapwindow_capture));
+            FadeEffect *fade_to = new FadeEffect(FADE_PIXELATED, FADE_OUT, mapwindow_capture);
+            if(Game::get_game()->get_game_type()==NUVIE_GAME_U6)
+                fade_to->u6_output_pixels(); // [U6 orig] plan 129: the driver's own order, no game random number
+            effect_mgr->watch_effect(this, fade_to); /* call me */
             SDL_FreeSurface(mapwindow_capture);
 
             if(Game::get_game()->get_game_type()==NUVIE_GAME_U6)

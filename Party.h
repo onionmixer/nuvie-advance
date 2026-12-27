@@ -119,6 +119,7 @@ class Party {
  bool u6_death_pull(Actor *actor, bool reselected = false);  // plan 113l: the dead member's (0x2C4C8..0x2C525, before 0x1AFFA); its remove_actor then only refits nuvie's views
  int u6_pulled = -1; bool u6_pulling = false;
  bool u6_removed();
+ void u6_refit_view(); // plan 129
  void u6_members_read();             // plan 113l: the first 16 members and the rest are what the bytes say
  void u6_past_refresh();            // plan 112t: the members past the 16th are the bytes behind the roster, as they are now
  void u6_slot16_raw(uint8 a) { u6_roster_raw[16] = a; } // plan 113o O4: ds:3543 (Player::u6_cast_caster) behind a roster of 16
