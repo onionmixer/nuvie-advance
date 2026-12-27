@@ -230,6 +230,7 @@ public:
     void selftest_idle_query(std::vector<uint32> &out) const; // U6_SELFTEST only, numeric iterator state
     void selftest_idle_query_seed(int x, int y); // a real unrelated map query, to expose leaked preflight queries
     unsigned generation() const { return model_generation; }
+    std::vector<int> square_walk(int x, int y, int z) const; // plan 126 G21: the records at a square, the first walked (drawn on top) first
     // A slot's Actor pointer can survive death, release and reallocation within one model generation.
     void note_actor_lifetime(int a) { if(a >= 0 && a < 0x100) ++actor_lifetimes[a]; }
     unsigned actor_lifetime(int a) const { return actor_lifetimes[a]; }
@@ -702,7 +703,8 @@ public:
     struct CodeFate { long lin; uint8 v; enum When { GUARD, GLYPH, RAW, WAIT, HOUR, IDLE, EXCHANGE, RUNE, CHUNK, PORT, NEVER, CLOCK, TEXT, AVERAGE, ABOARD, DELAY, RANDOM } when; const char *site, *what; };
     static const CodeFate *code_fate(long lin, int v);
     static int code_range(long lin);                     // S3c-4b: when the function around a byte runs next (a CodeFate::When), -1
-    static int code_rand();                              // NUVIE_RAND for a draw of 0x3B8F9
+    static void selftest_shot(const char *name);         // plan 126 3-B (test only, U6_SHOTS): the view's 160 x 160 pixels as they are on the screen
+   static int code_rand();                              // NUVIE_RAND for a draw of 0x3B8F9
     bool code_waits(int when);                           // a byte waits for that
     bool code_hit(long from, long to, int when = CodeFate::TEXT);   // stopped at such a byte in there
     bool music_word = false;                             // drv_animate is writing 4933C / 4933D

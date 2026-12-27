@@ -16359,6 +16359,21 @@ int U6ObjListBridge::rear_other_part(int a)
     return rear_other_part_in(*m, a);
 }
 
+/* [U6 orig] plan 126 G21: 0x1CB82's walk 0x19DCD over one square. Read only: a frame can be drawn in the middle of a command */
+std::vector<int> U6ObjListBridge::square_walk(int x, int y, int z) const
+{
+    std::vector<int> v;
+    if(!shadow || z != m->level) return v;
+    int c = m->head_tent(0, y, x);
+    for(int n = 0; c >= 0 && c < U6ObjList::N && n < U6ObjList::N; c = m->nxt[c], n++)
+    {
+        if((m->flags[c] & 0x18) || m->Z(c) != z) continue;
+        if(m->X(c) != x || m->Y(c) != y) break;
+        v.push_back(c);
+    }
+    return v;
+}
+
 /* [U6 orig] the records 0x19C1A / 0x19C2F give for a square of the current level, in their order */
 std::vector<int> U6ObjListBridge::square_records(int x, int y)
 {
@@ -17862,6 +17877,16 @@ bool U6ObjListBridge::code_waits(int when)
     for(std::map<long, CodeByte>::const_iterator c = code_late.begin(); c != code_late.end(); ++c)
         if((int)c->second.guards == when) return true;
     return false;
+}
+
+void U6ObjListBridge::selftest_shot(const char *name)
+{
+	if(!getenv("U6_SHOTS")) return;
+	Game *g = Game::get_game(); std::string s; char e[4];
+	for(int y = 8; y < 168; y++)
+		for(int x = 8; x < 168; x++)
+			{ snprintf(e, sizeof(e), "%02x", g->get_screen()->u6_index_at((uint16)(x + g->get_game_x_offset()), (uint16)(y + g->get_game_y_offset())) & 0xFF); s += e; }
+	fprintf(stderr, "SELFTEST SHOT %s %s\n", name, s.c_str());
 }
 
 int U6ObjListBridge::code_rand()

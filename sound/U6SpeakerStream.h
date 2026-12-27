@@ -17,15 +17,18 @@ class U6SpeakerStream : public Audio::AudioStream {
 	uint64_t end;       // where the last program ends
 	uint32 end_ms;      // the caller's clock at that end, and the samples of its last part of a ms
 	uint32 end_part;
-	enum { rate=SPKR_OUTPUT_RATE };
+	const bool coupled; // plan 126 3-A: the speaker follows changes only (60 Hz and up); a closed gate is the low level
+	double in, level;
+	enum { rate=U6AmbientPcm::Program::rate };
 public:
 	enum { late_ms=250 }; // more than the device's buffer and the mixer's read-ahead
-	U6SpeakerStream() : pos(0), end(0), end_ms(0), end_part(0) {}
+	explicit U6SpeakerStream(bool ac=true) : pos(0), end(0), end_ms(0), end_part(0), coupled(ac), in(0), level(0) {}
 
 	// now: the caller's clock in ms. The caller goes on at now + the program's length at the earliest.
 	void submit(U6AmbientPcm::Program *p, uint32 now)
 	{
 		std::unique_ptr<U6AmbientPcm::Program> program(p);
+		p->finish();
 		const size_t n=p->samples();
 		Common::StackLock lock(mutex);
 		const sint32 passed=(sint32)(now-end_ms);
@@ -38,8 +41,24 @@ public:
 		if(at<pos) at=pos;
 		Item item; item.program=std::move(program); item.start=at;
 		items.push_back(std::move(item));
-		const uint32 length=(uint32)((uint64_t)n*1000/rate);
-		end=at+n; end_ms=now+length; end_part=(uint32)(n-(uint64_t)length*rate/1000);
+		// (given before the one before is over: its time follows that one's end)
+		const bool queued=passed<=0; // (at its very end: the rest of that ms counts)
+		const uint64_t all=n+(queued ? end_part : 0);
+		const uint32 length=(uint32)(all*1000/rate);
+		end=at+n; end_ms=(queued ? end_ms : now)+length; end_part=(uint32)(all-(uint64_t)length*rate/1000);
+	}
+	// by the caller's clock: how long the sounds given so far go on
+	uint32 ahead_ms(uint32 now) const
+	{
+		Common::StackLock lock(mutex);
+		const sint32 d=(sint32)(end_ms-now);
+		return d>0 ? (uint32)d : 0; // (the mixer may have taken it all already: read ahead, not heard)
+	}
+	// plan 126 3-A: the sound off, another game loaded, a long sound the game did not wait for: what is left is not played
+	void clear(uint32 now)
+	{
+		Common::StackLock lock(mutex);
+		items.clear(); end=pos; end_ms=now; end_part=0;
 	}
 	// how much is still to be given to the mixer
 	uint32 pending_ms() const
@@ -51,6 +70,7 @@ public:
 	int readBuffer(sint16 *out, const int count)
 	{
 		Common::StackLock lock(mutex);
+		const int all=count;
 		int done=0;
 		while(done<count) {
 			if(items.empty() || items.front().start>pos) {
@@ -62,6 +82,12 @@ public:
 			int n=items.front().program->readBuffer(out+done,count-done);
 			if(n<=0) { items.pop_front(); continue; }
 			done+=n; pos+=n;
+		}
+		if(coupled) for(int i=0; i<all; ++i) {
+			const double x=out[i];
+			level=(level+x-in)*0.99149; in=x;               // exp(-2 pi 60 / 44100)
+			if(level<0.5 && level>-0.5) level=0;
+			out[i]=(sint16)level;
 		}
 		return done;
 	}

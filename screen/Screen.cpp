@@ -529,6 +529,12 @@ void Screen::xor_pixel_index(uint8 mask, uint16 x, uint16 y)
 {
 	if(x >= surface->w || y >= surface->h)
 		return;
+	const int drawn = u6_index_at(x, y); // (several indices have the same colour)
+	if(drawn >= 0)
+	{
+		put_pixel((uint8)(drawn ^ mask), x, y);
+		return;
+	}
 	uint32 value;
 	if(surface->bits_per_pixel == 16)
 		value = *((uint16 *)surface->pixels + y * surface->w + x);

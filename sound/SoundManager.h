@@ -78,6 +78,7 @@ public:
     bool playU6AmbientProgram(U6AmbientPcm::Program *program);
 
     bool playSfx(uint16 sfx_id, bool async = false);
+    bool playSfxMeanwhile(uint16 sfx_id); // plan 126 3-B: the caller's own wait lasts as long as the sound
     int playSfxChecked(uint16 sfx_id); // U6: the async wait as a checked wait (plan 109i-23): 1 done / no output, 0 refused
     bool playInstrumentNote(uint8 voice, uint16 freq); // [U6 orig] 0x36E85 instrument voices
     bool is_audio_enabled() { return audio_enabled && !u6_sound_off; }
@@ -89,7 +90,8 @@ public:
     bool is_speech_enabled() { return speech_enabled; }
     void set_speech_enabled(bool val);
     bool is_sfx_enabled() { return sfx_enabled; }
-    void set_sfx_enabled(bool val) { sfx_enabled = val; }
+    void set_sfx_enabled(bool val) { sfx_enabled = val; if(!val) u6_speaker_stop(); }
+    void u6_speaker_stop(); // plan 126 3-A: what is left of the PC speaker's sounds is not played
     uint8 get_sfx_volume() { return sfx_volume; }
     void set_sfx_volume(uint8 val) { sfx_volume = val; }
     uint8 get_music_volume() { return music_volume; }
@@ -141,6 +143,10 @@ private:
     SdlMixerManager *mixer;
     U6SpeakerStream *u6_speaker; // plan 113f: made with the first speaker program
     Audio::SoundHandle u6_speaker_handle;
+    bool u6_pcspeaker; // plan 126 3-A: U6 with the PC speaker's sounds
+    bool u6_speaker_submit(U6AmbientPcm::Program *program, bool hold);
+    bool u6_speaker_sfx(uint16 sfx_id, bool hold, uint32 *ms);
+    bool play_sfx(uint16 sfx_id, bool async, bool hold);
     SfxManager *m_SfxManager;
 
     CEmuopl *opl;

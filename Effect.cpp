@@ -674,7 +674,7 @@ HitEffect::HitEffect(Actor *target, uint32 duration)
     this->pause_user();
     user_pause_owned=true;
     add_anim(new HitAnim(target));
-    Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_HIT); //FIXME use NUVIE_SFX_SAMPLE defines here.
+    Game::get_game()->get_sound_manager()->playSfxMeanwhile(NUVIE_SFX_HIT); //FIXME use NUVIE_SFX_SAMPLE defines here.
 }
 
 HitEffect::HitEffect(MapCoord location)
@@ -682,7 +682,7 @@ HitEffect::HitEffect(MapCoord location)
     this->pause_user();
     user_pause_owned=true;
     add_anim(new HitAnim(&location));
-    Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_HIT); //FIXME use NUVIE_SFX_SAMPLE defines here.
+    Game::get_game()->get_sound_manager()->playSfxMeanwhile(NUVIE_SFX_HIT); //FIXME use NUVIE_SFX_SAMPLE defines here.
 }
 
 /* On ANIM_DONE: end
@@ -2153,8 +2153,11 @@ void XorEffect::init_effect()
         refuse();
         return;
     }
+    if(capture && game->get_game_type()==NUVIE_GAME_U6)
+        map_window->u6_capture_indices(capture);
     map_window->set_overlay_level(MAP_OVERLAY_DEFAULT);
     map_window->set_overlay(capture);
+    map_window->set_overlay_opaque(game->get_game_type()==NUVIE_GAME_U6); // (0xF2 inverted is 0xFF, not a hole)
     capture_installed=true;
     capture_generation=map_window->get_overlay_generation();
 
@@ -2180,6 +2183,7 @@ uint16 XorEffect::callback(uint16 msg, CallBack *caller, void *data)
             return 0;
         }
         stop_timer();
+        U6ObjListBridge::selftest_shot("xor");
         this->unpause_anims();
         this->unpause_user();
         if(u6_checked) release_capture();
@@ -2295,8 +2299,8 @@ U6SwirlEffect::U6SwirlEffect(Obj *callback_obj, SDL_Surface *captured) : map_win
     this->pause_world();
     live = captured; // caller captured before deletion; effect starts only after the deletion succeeded
     map_window->set_overlay_level(MAP_OVERLAY_DEFAULT);
-    map_window->set_overlay_opaque(true);
     map_window->set_overlay(live);
+    map_window->set_overlay_opaque(true);
     start_timer(60);
 }
 
@@ -2337,6 +2341,7 @@ uint16 U6SwirlEffect::callback(uint16 msg, CallBack *caller, void *data)
             back = map_window->get_sdl_surface();
             live = kept;
             map_window->set_overlay(live);
+            map_window->set_overlay_opaque(true);
             if(!back || back->pitch != live->pitch || back->w != live->w || back->h != live->h
                || live->w < 176 || live->h < 176)
             {

@@ -1968,7 +1968,10 @@ bool Event::attack() {
     }
   }
 
-  map_window->set_show_cursor(false);
+  // [U6 orig] plan 126 3-B: 0x2D865 clears 04BE / 0492 after the last weapon (2D865.c 77-78) - its cursor stays on the target
+  // while the missile flies and the hit flashes
+  if (!u6_cursor_active())
+    map_window->set_show_cursor(false);
   // [U6 orig] 0x2D865:45-46 (plan 109i-42 §149): "\n" (ds:1BD0) after the target's name, before 0x2D13D; Player::attack's
   // "Out of range!\n" follows it
   if (game->get_game_type() == NUVIE_GAME_U6)

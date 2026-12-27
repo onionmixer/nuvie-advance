@@ -54,6 +54,7 @@
 #include "Weather.h"
 #include "Script.h"
 #include "Event.h"
+#include "SoundManager.h"
 
 #ifdef WIN32
   #define OBJLIST_FILENAME "savegame\\objlist"
@@ -300,6 +301,7 @@ bool SaveGame::load_objlist()
    bridge->sched_load(&objlist); // [U6 orig] plan 109 schedule S1: 9491 / 8C42 / 2CAA.. before any callback or nested load
 
  game->get_event()->u6_rest_guard_cancel();
+ if(game->get_sound_manager()) game->get_sound_manager()->u6_speaker_stop();
  portrait->load(&objlist); //load avatar portrait number.
 
  clock->load(&objlist);

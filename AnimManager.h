@@ -55,6 +55,7 @@ public:
     void cancel_for(CallBack *target); // detach/stop only; deletion stays at a safe manager boundary
     unsigned selftest_size() const { return anim_list.size(); }
     void display(bool top_anims = false);
+    void display_front(); // [U6 orig] plan 126 3-B: the tiles at the front of their cells (NuvieAnim::u6_front)
 
     Screen *get_surface()            { return(viewsurf); }
     void set_surface(Screen *screen) { viewsurf = screen; }
@@ -104,6 +105,7 @@ protected:
     // return false if animation doesn't need redraw
     virtual bool update() { return(true); }
     virtual void display() = 0;
+    virtual bool u6_front() { return(false); } // drawn after the light, under the rain and the cursor (MapWindow::u6_over_light)
 
     void update_position();
 
@@ -160,6 +162,7 @@ protected:
     vector<PositionedTile *> tiles;
 
     virtual void display();
+    void u6_flight_square();
 
 public:
     TileAnim();
@@ -322,6 +325,7 @@ public:
     bool update();
 
 protected:
+    void display();
     void hit_entity(MapEntity entity);
     bool already_hit(MapEntity ent);
 
@@ -384,15 +388,19 @@ protected:
 class HitAnim : public TimedAnim
 {
     Actor *hit_actor;
+    bool shown; // on the screen at least once
+    uint32 shown_at;
 
     bool update();
+    void display();
+    bool u6_front() { return(true); }
 
 public:
     HitAnim(MapCoord *loc);
     HitAnim(Actor *actor);
 
     uint16 callback(uint16 msg, CallBack *caller, void *msg_data);
-    void start()                    { start_timer(300); }
+    void start();
 };
 
 class TextAnim : public TimedAnim

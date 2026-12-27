@@ -1440,7 +1440,7 @@ bool U6UseCode::use_rune(Obj *obj, UseCodeEvent ev)
         game->get_sound_manager()->playSfx(NUVIE_SFX_CASTING_MAGIC_P2, SFX_PLAY_SYNC);
         if(b->effects_frame_refused() || gen!=b->generation() || (active && !b->active())) { b->effects_note_refused(); return true; }
         // [U6 orig] 343A5 -> 21145 precedes Done at 343B3. Keep the applied list prefix on refusal.
-        XorEffect *xor_effect=new XorEffect(1000,true);
+        XorEffect *xor_effect=new XorEffect(2*(4000+10000)*259/3000,true); // plan 126 3-A: a step of 0x3B956 is 129.5 instructions, 3000 a ms
         bool completed=(new AsyncEffect(xor_effect))->run_checked(*xor_effect);
         if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST RUNE xor-completed=%d\n",completed);
         if(!completed) return true;
@@ -2602,7 +2602,7 @@ bool U6UseCode::u6_xray_spell(Obj *potion)
 
     if(!sm->playSfxChecked(NUVIE_SFX_CASTING_MAGIC_P1 + circle - 1)) return false;
     sm->playSfx(NUVIE_SFX_CASTING_MAGIC_P2 + circle - 1, SFX_PLAY_SYNC);
-    XorEffect *xor_effect = new XorEffect(2 * (circle * 4000 + 10000) * 1000 / 22050, true);
+    XorEffect *xor_effect = new XorEffect(2 * (circle * 4000 + 10000) * 259 / 3000, true);
     if(!(new AsyncEffect(xor_effect))->run_checked(*xor_effect)) return false;
     const int faded = b->fade(0, player->get_actor()->get_actor_num());
     if(faded < 0) return false;

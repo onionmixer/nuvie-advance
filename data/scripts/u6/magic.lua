@@ -614,7 +614,7 @@ function magic_casting_effect()
 	play_sfx(SFX_CASTING_MAGIC_P1 + magic_level, true)
 	play_sfx(SFX_CASTING_MAGIC_P2 + magic_level)
 	-- [U6 orig] 0x21145 (plan 113g): the screen is xored while the two tones sound, circle * 4000 + 10000 units each
-	xor_effect(math.floor(2 * ((magic_level + 1) * 4000 + 10000) * 1000 / 22050))
+	xor_effect(math.floor(2 * ((magic_level + 1) * 4000 + 10000) * 259 / 3000)) -- (plan 126 3-A: a step is 129.5 cycles of the 3000 a ms)
 end
 
 function magic_casting_fade_effect(caster)

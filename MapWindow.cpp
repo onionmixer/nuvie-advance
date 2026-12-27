@@ -22,6 +22,7 @@
  */
 #include <cassert>
 #include <new>
+#include <algorithm>
 #include "nuvieDefs.h"
 
 #include "Configuration.h"
@@ -143,6 +144,8 @@ MapWindow::MapWindow(Configuration *cfg, Map *m): GUI_Widget(NULL, 0, 0, 0, 0)
  cursor_x = 0;
  cursor_y = 0;
  show_cursor = false;
+ memset(u6_cursor_gone, 0, sizeof(u6_cursor_gone));
+ u6_parts = 0;
  show_use_cursor = false;
  show_grid = false;
  x_ray_view = X_RAY_OFF;
@@ -356,6 +359,7 @@ void MapWindow::set_show_cursor(bool state)
 	inventory_view->set_show_cursor(false);
 
  show_cursor = state;
+ u6_cursor_whole();
 }
 
 void MapWindow::set_show_use_cursor(bool state)
@@ -1159,23 +1163,18 @@ void MapWindow::Display(bool full_redraw)
 	 drawRoofs();
  }
 
- if(!u6_hit_rain_frames.empty() || u6_normal_rain_owned || game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) != 0) //FIXME u6 specific.
-   drawRain();
+ // [U6 orig] plan 126 3-B: 0x1297E draws the cells with their light, then the rain, then the cursor - both over the dark
+ const bool over_light = u6_over_light();
+ if(!over_light)
+   drawRainIfAny();
 
  if(show_grid)
  {
 	drawGrid();
  }
 
- if(show_cursor)
-  {
-   screen->blit(area.x+cursor_x*16,area.y+cursor_y*16,(unsigned char *)cursor_tile->data,8,16,16,16,true,&clip_rect);
-  }
-
- if(show_use_cursor)
-  {
-   screen->blit(area.x+cursor_x*16,area.y+cursor_y*16,(unsigned char *)use_tile->data,8,16,16,16,true,&clip_rect);
-  }
+ if(!over_light)
+   drawCursors(clip_rect);
 
 // screen->fill(0,8,8,win_height*16-16,win_height*16-16);
 
@@ -1183,6 +1182,13 @@ void MapWindow::Display(bool full_redraw)
 
  if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION) != 0)
    drawActors();
+
+ if(over_light)
+  {
+   anim_manager->display_front();
+   drawRainIfAny();
+   drawCursors(clip_rect);
+  }
 
  if(overlay && overlay_level == MAP_OVERLAY_DEFAULT)
    screen->blit(area.x, area.y, (unsigned char *)(overlay->pixels), overlay->format->BitsPerPixel, overlay->w, overlay->h, overlay->pitch, !overlay_opaque, &clip_rect);
@@ -1267,7 +1273,8 @@ void MapWindow::drawActors()
 }
 
 //FIX need a function for multi-tile actors.
-inline void MapWindow::drawActor(Actor *actor)
+// phase: 0 the ordinary tiles, 1 the foreground tiles, -1 both
+inline void MapWindow::drawActor(Actor *actor, int phase)
 {
     if(actor->is_visible()/* && actor->obj_n != 0*/ && !U6ObjListBridge::get()->arma_ghost(actor->get_actor_num()) // (plan 112e: off the map chain 1CB82 walks)
        && (!(actor->obj_flags&OBJ_STATUS_INVISIBLE) || actor->is_in_party() || actor == actor_manager->get_player())
@@ -1302,15 +1309,15 @@ inline void MapWindow::drawActor(Actor *actor)
         uint16 wrapped_x = WRAP_VIEWP(cur_x,actor->x,map_width);
         if(rtile != 0)
         {
-            drawNewTile(rtile, wrapped_x,actor->y-cur_y, false);
-            drawNewTile(rtile, wrapped_x,actor->y-cur_y, true);
+            if(phase != 1) drawNewTile(rtile, wrapped_x,actor->y-cur_y, false);
+            if(phase != 0) drawNewTile(rtile, wrapped_x,actor->y-cur_y, true);
             delete rtile;
         }
         else
         {
-            drawTile(tile, wrapped_x,actor->y-cur_y, false);
-            drawTile(tile, wrapped_x,actor->y-cur_y, true);
-            if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION) != 0)
+            if(phase != 1) drawTile(tile, wrapped_x,actor->y-cur_y, false);
+            if(phase != 0) drawTile(tile, wrapped_x,actor->y-cur_y, true);
+            if(phase == -1 && game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION) != 0)
             {
                 std::list<Obj *> *surrounding_objs = actor->get_surrounding_obj_list();
 
@@ -1331,6 +1338,72 @@ inline void MapWindow::drawActor(Actor *actor)
     }
 }
 
+/* [U6 orig] plan 126 G21: 0x1CB82 walks the map list (rows, columns, the records of a square: the newest first) and puts each thing's tiles
+ * at the head of their cells, so the one walked first is on top, somebody or something. Foreground tiles come after all others: in the
+ * thing's own cell the first walked on top again, the other parts of a double size thing at the end, the last walked on top.
+ * Who is in the window, by cell, as drawActors has them (and the column and the row beyond it: a double size thing's other parts). */
+void MapWindow::u6_cells_begin()
+{
+ u6_cells.clear();
+ for(int i = 0; i < 256; i++)
+   {
+    Actor *actor = actor_manager->get_actor(i);
+    if(U6ObjListBridge::get()->f4a_hidden_actor(i))
+      { U6ObjListBridge::get()->f4a_skipped_actor(i); continue; }
+    if(actor->z != cur_level || actor->y < cur_y || actor->y > cur_y + win_height)
+      continue;
+    const uint16 col = WRAP_VIEWP(cur_x, actor->x, map_width), row = actor->y - cur_y;
+    if(col > win_width || tmp_map_buf[(row + TMP_MAP_BORDER) * tmp_map_width + (col + TMP_MAP_BORDER)] == 0)
+      continue;
+    U6Cell &cell = u6_cells[row * (win_width + 1) + col];
+    if(cell.actors.empty())
+      cell.walk = U6ObjListBridge::get()->square_walk(actor->x, actor->y, actor->z);
+    const int at = std::find(cell.walk.begin(), cell.walk.end(), i) - cell.walk.begin();
+    cell.actors.push_back(std::make_pair(at == (int)cell.walk.size() ? -1 : at, actor)); // (-1: over all, as in the other styles)
+   }
+ for(std::map<int, U6Cell>::iterator i = u6_cells.begin(); i != u6_cells.end(); ++i)
+   std::stable_sort(i->second.actors.begin(), i->second.actors.end(),
+                    [](const std::pair<int, Actor *> &a, const std::pair<int, Actor *> &b) { return b.first < a.first; });
+}
+
+void MapWindow::u6_draw_cells(bool toptile, int parts)
+{
+ const bool up = parts == 2; // in the walk's order
+ const int cells = (win_width + 1) * (win_height + 1);
+ std::vector<std::pair<Obj *, Actor *> > things;
+ u6_parts = parts;
+ for(int n = 0; n < cells; n++)
+   {
+    const int k = up ? n : cells - 1 - n, x = cur_x + k % (win_width + 1), y = cur_y + k / (win_width + 1);
+    U6LList *obj_list = x >= 0 && y >= 0 ? obj_manager->get_obj_list(x, y, cur_level) : NULL;
+    std::map<int, U6Cell>::iterator cell = u6_cells.find(k);
+    things.clear();
+    size_t next = 0;
+    for(U6Link *link = obj_list ? obj_list->start() : NULL; link != NULL; link = link->next)
+      {
+       Obj *obj = (Obj *)link->data;
+       if(cell != u6_cells.end())
+         {
+          const std::vector<int> &walk = cell->second.walk;
+          const int r = U6ObjListBridge::get()->obj_record(obj), at = r < 0 ? -1 : std::find(walk.begin(), walk.end(), r) - walk.begin();
+          for(; at >= 0 && at < (int)walk.size() && next < cell->second.actors.size() && cell->second.actors[next].first > at; next++)
+            things.push_back(std::make_pair((Obj *)NULL, cell->second.actors[next].second));
+         }
+       things.push_back(std::make_pair(obj, (Actor *)NULL));
+      }
+    if(cell != u6_cells.end())
+      for(; next < cell->second.actors.size(); next++)
+        things.push_back(std::make_pair((Obj *)NULL, cell->second.actors[next].second));
+    for(size_t i = 0; i < things.size(); i++)
+      {
+       const std::pair<Obj *, Actor *> &t = things[up ? things.size() - 1 - i : i];
+       if(t.first) drawObj(t.first, false, toptile);
+       else drawActor(t.second, toptile ? 1 : 0);
+      }
+   }
+ u6_parts = 0;
+}
+
 void MapWindow::drawObjs()
 {
  u6_clock_tile = game_type == NUVIE_GAME_U6 ? obj_manager->get_obj_tile_num(OBJ_U6_CLOCK) : 0xFFFF; // plan 116
@@ -1339,9 +1412,18 @@ void MapWindow::drawObjs()
    U6ObjListBridge::get()->f4a_frame(cur_x < 0 ? 0 : cur_x, cur_y < 0 ? 0 : cur_y, cur_x + win_width, cur_y + win_height, cur_level);
 
  drawObjSuperBlock(true,false); //draw force lower objects
- drawObjSuperBlock(false,false); //draw lower objects
+ const bool cells = u6_over_light();
+ if(cells)
+   {
+    u6_cells_begin();
+    u6_draw_cells(false, 0);
+   }
+ else
+   {
+    drawObjSuperBlock(false,false); //draw lower objects
 
- drawActors();
+    drawActors();
+   }
 
  if(u6_fade_on && in_window(u6_fade_x, u6_fade_y, cur_level))   // [U6 orig] §513 F-fade-a: 0x37940's word (output only)
  {
@@ -1355,7 +1437,14 @@ void MapWindow::drawObjs()
 
  drawAnims(false);
 
- drawObjSuperBlock(false,true); //draw top objects
+ if(cells)
+   {
+    u6_draw_cells(true, 1);
+    u6_draw_cells(true, 2);
+    u6_cells.clear();
+   }
+ else
+    drawObjSuperBlock(false,true); //draw top objects
 
  drawLensAnim();
  return;
@@ -1430,7 +1519,7 @@ inline void MapWindow::drawObj(Obj *obj, bool draw_lowertiles, bool toptile)
  if(x < 0 || y < 0)
    return;
 
- if(window_updated)
+ if(window_updated && u6_parts != 2)
  {
    m_ViewableObjects.push_back(obj);
 
@@ -1506,8 +1595,10 @@ inline void MapWindow::drawTile(Tile *tile, uint16 x, uint16 y, bool toptile,
  dbl_width = tile->dbl_width;
  dbl_height = tile->dbl_height;
 
- if(x < win_width && y < win_height)
+ if(x < win_width && y < win_height && u6_parts != 2)
    drawTopTile(use_tile_data?tile:tile_manager->get_tile(tile_num),x,y,toptile);
+ if(u6_parts == 1)
+   return;
 
  if(dbl_width)
    {
@@ -1927,6 +2018,48 @@ bool MapWindow::u6_rain_points(std::vector<std::pair<int,int> > &out) const
 	for(size_t i = 0; i < frame->points.size(); i++)
 		out.push_back(std::make_pair((int)frame->points[i].x - game->get_game_x_offset(), (int)frame->points[i].y - game->get_game_y_offset()));
 	return true;
+}
+
+void MapWindow::drawRainIfAny()
+{
+	if(!u6_hit_rain_frames.empty() || u6_normal_rain_owned || game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) != 0) //FIXME u6 specific.
+		drawRain();
+}
+
+bool MapWindow::u6_over_light()
+{
+	return game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style();
+}
+
+/* [U6 orig] plan 126 3-B: 0x37CBD copies the square around its missile from a picture without the cursor (0x1297E(0)): the
+ * cursor's pixels in it are gone from the screen until the flight's end (0x12C6C). x..y1: one square around all its missiles, on
+ * the map window. */
+void MapWindow::u6_flight_over(int x, int y, int x1, int y1)
+{
+	if(!show_cursor || !u6_over_light())
+		return;
+	for(int r = 0; r < 16; r++) for(int c = 0; c < 16; c++)
+	{
+		const int px = cursor_x * 16 + c, py = cursor_y * 16 + r;
+		if(px >= x && px <= x1 && py >= y && py <= y1)
+			u6_cursor_gone[r] |= 1 << c;
+	}
+}
+
+void MapWindow::drawCursors(SDL_Rect &clip_rect)
+{
+ if(show_cursor)
+  {
+   unsigned char left[256];
+   for(int i = 0; i < 256; i++)
+     left[i] = (u6_cursor_gone[i / 16] >> (i % 16)) & 1 ? 0xff : cursor_tile->data[i];
+   screen->blit(area.x+cursor_x*16,area.y+cursor_y*16,left,8,16,16,16,true,&clip_rect);
+  }
+
+ if(show_use_cursor)
+  {
+   screen->blit(area.x+cursor_x*16,area.y+cursor_y*16,(unsigned char *)use_tile->data,8,16,16,16,true,&clip_rect);
+  }
 }
 
 void MapWindow::drawRain()
@@ -3456,6 +3589,17 @@ void MapWindow::free_thumbnail()
 
 
 /* Returns a new 8bit copy of the mapwindow as displayed. Caller must free it. */
+/* [U6 orig] plan 126 3-B: an 8-bit copy of the map window just taken gets the palette index every pixel was drawn with - several
+ * indices have the same colour, and 0x21145 inverts the index */
+void MapWindow::u6_capture_indices(SDL_Surface *s)
+{
+ for(int y = 0; y < s->h; y++) for(int x = 0; x < s->w; x++)
+ {
+   const int i = screen->u6_index_at(area.x + x, area.y + y);
+   if(i >= 0) ((uint8 *)s->pixels)[y * s->w + x] = (uint8)i;
+ }
+}
+
 SDL_Surface *MapWindow::get_sdl_surface()
 {
  return(get_sdl_surface(0, 0, area.w, area.h));
@@ -3496,6 +3640,7 @@ void MapWindow::set_overlay(SDL_Surface *surfpt)
     if(overlay && (overlay != surfpt))
         SDL_FreeSurface(overlay);
     overlay = surfpt;
+    overlay_opaque = false; // (whoever wants it says so after)
 }
 
 /* Returns true if town tiles are within 5 tiles of the player */ 

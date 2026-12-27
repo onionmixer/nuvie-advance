@@ -91,6 +91,7 @@ SoundManager::SoundManager ()
   m_SfxManager = NULL;
   mixer = NULL;
   u6_speaker = NULL;
+  u6_pcspeaker = false;
 
   opl = NULL;
 }
@@ -528,6 +529,7 @@ bool SoundManager::LoadSfxManager(string sfx_style)
 	if(sfx_style == "pcspeaker")
 	{
 		m_SfxManager = new PCSpeakerSfxManager(m_Config, mixer->getMixer());
+		u6_pcspeaker = game_type == NUVIE_GAME_U6;
 	}
 	if(sfx_style == "adlib")
 	{
@@ -785,22 +787,39 @@ void SoundManager::update()
 
 bool SoundManager::playU6AmbientProgram(U6AmbientPcm::Program *program)
 {
+  return u6_speaker_submit(program,true);
+}
+
+void SoundManager::u6_speaker_stop()
+{
+  if(u6_speaker) u6_speaker->clear(SDL_GetTicks());
+}
+
+/* [U6 orig] plan 126 3-A: one sound after the other, as the original's routines - each holds the program until it is over. hold: so
+ * here (a sound of more than a second: the caller's own wait, or none - the next one then cuts it short) */
+bool SoundManager::u6_speaker_submit(U6AmbientPcm::Program *program, bool hold)
+{
   std::unique_ptr<U6AmbientPcm::Program> owned(program);
+  if(program) program->finish();
   if(!program || !program->ready() || !is_audio_enabled() || !sfx_enabled || !mixer || !mixer->getMixer()->isReady()) return false;
   if(!program->samples()) return true;
   // [U6 orig] plan 113f: the game waits for the sound's own length (0x3B8AA), not for the device's buffers. The stream is
   // ours, never the channel's (a full mixer deletes the channel at once).
   Audio::Mixer *m=mixer->getMixer();
-  const uint32 begin=SDL_GetTicks(), length=(uint32)((uint64_t)program->samples()*1000/SPKR_OUTPUT_RATE);
+  const uint32 begin=SDL_GetTicks();
+  uint32 length=0;
   try {
     if(!u6_speaker) u6_speaker=new U6SpeakerStream();
     if(!m->isSoundHandleActive(u6_speaker_handle))
       m->playStream(Audio::Mixer::kPlainSoundType,&u6_speaker_handle,u6_speaker,-1,sfx_volume,0,DisposeAfterUse::NO);
     if(!m->isSoundHandleActive(u6_speaker_handle)) return false;
     m->setChannelVolume(u6_speaker_handle,sfx_volume);
+    if(u6_speaker->ahead_ms(begin)>500) u6_speaker->clear(begin);
     u6_speaker->submit(owned.release(),begin);
+    length=u6_speaker->ahead_ms(begin);
   }
   catch(const std::bad_alloc &) { return false; }
+  if(!hold) return true;
   uint32 passed=SDL_GetTicks()-begin;
   if(passed<length) SDL_Delay(length-passed);
   // long sounds one after the other on a device slower than the clock
@@ -900,11 +919,73 @@ bool SoundManager::isSoundPLaying(Audio::SoundHandle handle)
 	return mixer->getMixer()->isSoundHandleActive(handle);
 }
 
+namespace {
+struct U6NoSpeaker : public U6Speaker::Sink { void state(uint32_t, bool, uint16_t) {} };
+
+// [U6 orig] a sound's own random numbers are the game's (0x36E85 7, 8, 11), drawn with the sound on (ds:2C72)
+int u6_sound_draw(int high, int low) { return low+U6ObjListBridge::code_rand()%(high-low+1); }
+
+// [U6 orig] plan 126 3-A: nuvie's sound numbers as the original's calls. false: none of them
+bool u6_speaker_tune(uint16 id, U6Speaker::Tune &t)
+{
+	if(id >= NUVIE_SFX_CASTING_MAGIC_P1 && id <= NUVIE_SFX_CASTING_MAGIC_P1_8) { t.cast(1, id-NUVIE_SFX_CASTING_MAGIC_P1+1); return true; }
+	if(id >= NUVIE_SFX_CASTING_MAGIC_P2 && id <= NUVIE_SFX_CASTING_MAGIC_P2_8) { t.cast(2, id-NUVIE_SFX_CASTING_MAGIC_P2+1); return true; }
+	switch(id)
+	{
+	case NUVIE_SFX_BLOCKED: return t.effect(1, 311, u6_sound_draw);
+	case NUVIE_SFX_HIT: return t.effect(4, 0, u6_sound_draw);
+	case NUVIE_SFX_RUBBER_DUCK: return t.effect(22, 0, u6_sound_draw);
+	case NUVIE_SFX_BROKEN_GLASS: return t.effect(15, 0, u6_sound_draw);
+	case NUVIE_SFX_BELL: t.bell(); return true;
+	case NUVIE_SFX_ATTACK_SWING: return t.effect(17, 0, u6_sound_draw);
+	case NUVIE_SFX_SUCCESS: return t.effect(14, 0, u6_sound_draw);
+	case NUVIE_SFX_FAILURE: return t.effect(13, 0, u6_sound_draw);
+	case NUVIE_SFX_CORPSER_DRAGGED_UNDER: return t.effect(9, 0, u6_sound_draw);
+	case NUVIE_SFX_CORPSER_REGURGITATE: return t.effect(10, 0, u6_sound_draw);
+	case NUVIE_SFX_AVATAR_DEATH: t.death(); return true;
+	case NUVIE_SFX_KAL_LOR: return t.effect(21, 0, u6_sound_draw);
+	case NUVIE_SFX_SLUG_DISSOLVE: return t.effect(11, 0, u6_sound_draw);
+	case NUVIE_SFX_HAIL_STONE: return t.effect(7, (uint16)u6_sound_draw(500, 400), u6_sound_draw); // (0x38C40's number of the stone)
+	case NUVIE_SFX_HAIL_HIT_ACTOR: return t.effect(7, 0xFFFF, u6_sound_draw);
+	case NUVIE_SFX_EARTH_QUAKE: return t.effect(8, 0, u6_sound_draw);
+	default: return false;
+	}
+}
+}
+
+/* plan 126 3-A: a sound of the PC speaker, its random numbers drawn also when nothing is to be heard. ms: until its end. false: no
+ * such sound, or no output */
+bool SoundManager::u6_speaker_sfx(uint16 sfx_id, bool hold, uint32 *ms)
+{
+	if(ms) *ms = 0;
+	if(!u6_pcspeaker || !sfx_enabled || !mixer || !mixer->getMixer()->isReady())
+	{
+		U6NoSpeaker none; U6Speaker::Tune t(none);
+		u6_speaker_tune(sfx_id, t);
+		return false;
+	}
+	std::unique_ptr<U6AmbientPcm::Program> p(new U6AmbientPcm::Program(true));
+	p->play([&](U6Speaker::Tune &t) { return u6_speaker_tune(sfx_id, t); });
+	if(!p->ready()) return false;
+	p->finish();
+	const uint32 length = p->getLengthInMsec();
+	if(!u6_speaker_submit(p.release(), hold && length <= 1000)) return false;
+	if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST SPEAKER %u %u ms\n", (unsigned)sfx_id, (unsigned)length);
+	if(ms) *ms = u6_speaker->ahead_ms(SDL_GetTicks());
+	return true;
+}
+
 bool SoundManager::playInstrumentNote(uint8 voice, uint16 freq)
 {
 	if(game_type == NUVIE_GAME_U6 && is_audio_enabled() && (voice == 19 || voice == 20)) U6ObjListBridge::get()->code_delay(true, 1);	// plan 113s S3c-4
 	if(m_SfxManager == NULL || !is_audio_enabled() || sfx_enabled == false)
 		return false;
+	if(u6_pcspeaker)
+	{
+		std::unique_ptr<U6AmbientPcm::Program> p(new U6AmbientPcm::Program(true));
+		p->play([&](U6Speaker::Tune &t) { return t.effect(voice, freq, u6_sound_draw); });
+		return p->ready() && u6_speaker_submit(p.release(), true);
+	}
 	return m_SfxManager->playInstrumentNote(voice, freq, sfx_volume);
 }
 
@@ -922,8 +1003,32 @@ static bool u6_noise(uint16 id, bool on)      // false: the shadow list stopped
 
 bool SoundManager::playSfx(uint16 sfx_id, bool async)
 {
+	return play_sfx(sfx_id, async, !async);
+}
+
+bool SoundManager::playSfxMeanwhile(uint16 sfx_id)
+{
+	return play_sfx(sfx_id, false, false);
+}
+
+bool SoundManager::play_sfx(uint16 sfx_id, bool async, bool hold)
+{
 	if(game_type == NUVIE_GAME_U6) u6_noise(sfx_id, is_audio_enabled());
 	if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST SFX %u\n", (unsigned)sfx_id); // plan 109i-42 §194: before the audio-off return
+
+	uint32 u6_ms = 0;
+	const bool u6_played = game_type == NUVIE_GAME_U6 && is_audio_enabled() && u6_speaker_sfx(sfx_id, hold, &u6_ms);
+	if(u6_pcspeaker)
+	{
+		if(u6_played && async)
+		{
+			TimedEffect *timer = new TimedEffect();
+			AsyncEffect *e = new AsyncEffect(timer);
+			timer->start_timer(u6_ms);
+			e->run();
+		}
+		return u6_played;
+	}
 
 	if(m_SfxManager == NULL || !is_audio_enabled() || sfx_enabled == false)
 		return false;
@@ -959,12 +1064,14 @@ int SoundManager::playSfxChecked(uint16 sfx_id)
 {
 	if(game_type == NUVIE_GAME_U6 && !u6_noise(sfx_id, is_audio_enabled())) return 0;
 	if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST SFX %u\n", (unsigned)sfx_id); // plan 109i-42 §194
+	uint32 u6_ms = 0;
+	const bool u6_played = game_type == NUVIE_GAME_U6 && is_audio_enabled() && u6_speaker_sfx(sfx_id, false, &u6_ms);
 	if(m_SfxManager == NULL || !is_audio_enabled() || sfx_enabled == false)
 		return 1;
-	if(!m_SfxManager->playSfx(sfx_id, sfx_volume))
+	if(u6_pcspeaker ? !u6_played : !m_SfxManager->playSfx(sfx_id, sfx_volume))
 		return 1;
 	U6TimedWait *timer = new U6TimedWait();
-	timer->start_timer(m_SfxManager->getLastSfxDuration());
+	timer->start_timer(u6_pcspeaker ? u6_ms : m_SfxManager->getLastSfxDuration());
 	AsyncEffect *e = new AsyncEffect(timer);
 	return e->run_checked(*timer) ? 1 : 0;
 }
@@ -972,6 +1079,7 @@ int SoundManager::playSfxChecked(uint16 sfx_id)
 void SoundManager::set_audio_enabled(bool val)
 {
 	audio_enabled = val;
+	if(!val) u6_speaker_stop();
 	if(audio_enabled && music_enabled)
 		musicPlay();
 	else

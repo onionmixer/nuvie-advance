@@ -25,6 +25,7 @@
  */
 
 #include <vector>
+#include <map>
 #include <stdint.h>
 #include "SDL.h"
 
@@ -109,6 +110,10 @@ class MapWindow: public GUI_Widget
  Tile *use_tile;
 
  bool show_cursor;
+ struct U6Cell { std::vector<std::pair<int, Actor *> > actors; std::vector<int> walk; }; // plan 126 G21
+ std::map<int, U6Cell> u6_cells;
+ int u6_parts; // drawTile: 0 every part, 1 the thing's own cell, 2 the others of a double size tile
+ uint16 u6_cursor_gone[16]; // [U6 orig] plan 126 3-B: the cursor's pixels under a flight's drawn rectangles (0x37CBD), until its end
  bool show_use_cursor;
  bool show_grid;
 
@@ -198,6 +203,10 @@ class MapWindow: public GUI_Widget
  void u6_quake_snapshot(std::vector<unsigned char> &pixels, SDL_Rect &rect);
  void u6_quake_offset(const std::vector<unsigned char> &pixels, SDL_Rect rect, uint16 x, uint16 y);
  bool set_windowSize(uint16 width, uint16 height);
+ bool u6_over_light(); // [U6 orig] plan 126 3-B: rain and cursor over the light (0x1297E)
+ void u6_flight_over(int x, int y, int x1, int y1);
+ void u6_cursor_whole() { for(int i = 0; i < 16; i++) u6_cursor_gone[i] = 0; }
+ void u6_capture_indices(SDL_Surface *s);
  void set_show_cursor(bool state);
  void set_show_use_cursor(bool state);
  void set_show_grid(bool state);
@@ -357,15 +366,19 @@ protected:
  void drawAnims(bool top_anims);
  void drawObjs();
  void drawObjSuperBlock(bool draw_lowertiles, bool toptile);
+ void u6_cells_begin();
+ void u6_draw_cells(bool toptile, int parts);
  inline void drawObj(Obj *obj, bool draw_lowertiles, bool toptile);
  inline void drawTile(Tile *tile, uint16 x, uint16 y, bool toptile, bool use_tile_data=false);
  inline void drawNewTile(Tile *tile, uint16 x, uint16 y, bool toptile);
  void drawBorder();
  inline void drawTopTile(Tile *tile, uint16 x, uint16 y, bool toptile);
- inline void drawActor(Actor *actor);
+ inline void drawActor(Actor *actor, int phase = -1);
  void drawRoofs();
  void drawGrid();
  void drawRain();
+ void drawRainIfAny();
+ void drawCursors(SDL_Rect &clip_rect);
  inline void drawLensAnim();
 
  void updateLighting();

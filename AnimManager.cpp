@@ -147,16 +147,27 @@ void AnimManager::cancel_for(CallBack *target)
  */
 void AnimManager::display(bool top_anims)
 {
+        const bool front = map_window->u6_over_light(); // (those have their own pass, display_front)
         AnimIterator i = anim_list.begin();
         while(i != anim_list.end())
         {
-            if(!(*i)->cancelled && (*i)->running && (*i)->updated && ((top_anims && (*i)->top_anim) || !(*i)->top_anim))
+            if(!(front && (*i)->u6_front()) && !(*i)->cancelled && (*i)->running && (*i)->updated && ((top_anims && (*i)->top_anim) || !(*i)->top_anim))
             {
                 (*i)->display();
                 (*i)->updated = false;
             }
             ++i;
         }
+}
+
+void AnimManager::display_front()
+{
+        for(AnimIterator i = anim_list.begin(); i != anim_list.end(); ++i)
+            if((*i)->u6_front() && !(*i)->cancelled && (*i)->running && (*i)->updated)
+            {
+                (*i)->display();
+                (*i)->updated = false;
+            }
 }
 
 
@@ -455,6 +466,8 @@ void TileAnim::move_tile(PositionedTile *ptile, uint32 x, uint32 y)
 HitAnim::HitAnim(MapCoord *loc)
 {
     hit_actor = NULL;
+    shown = false;
+    shown_at = 0;
     add_tile(map_window->get_tile_manager()->get_tile(257), // U6 HIT_EFFECT
              0, 0);
     move(loc->x, loc->y);
@@ -464,6 +477,8 @@ HitAnim::HitAnim(MapCoord *loc)
 HitAnim::HitAnim(Actor *actor)
 {
     hit_actor = actor;
+    shown = false;
+    shown_at = 0;
     add_tile(map_window->get_tile_manager()->get_tile(257), // U6 HIT_EFFECT
              0, 0);
     MapCoord loc = hit_actor->get_location();
@@ -482,10 +497,40 @@ bool HitAnim::update()
     return(true);
 }
 
+/* [U6 orig] plan 126 3-B: 0x2C20F shows the picture, then its sound (0x36E85's 4, 157000 cycles of the 3000 a ms: 52 ms) holds the
+ * game; the next screen is without it */
+void HitAnim::start()
+{
+	start_timer(Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? 52 : 300);
+}
+
+void HitAnim::display()
+{
+	// [U6 orig] plan 126 3-B: 0x1C93C puts no tile in a black cell
+	const int col = tx - map_window->get_cur_x(), row = ty - map_window->get_cur_y();
+	if(!map_window->u6_over_light() || (col >= 0 && col < 11 && row >= 0 && row < 11 && !map_window->tile_is_black(tx, ty)
+	                                    && anim_manager->get_surface()->selftest_light(col, row) != 0))
+		TileAnim::display();
+	if(!shown && timer && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+	{
+		stop_timer(); // (from its first frame on)
+		start();
+		shown_at = SDL_GetTicks();
+	}
+	shown = true;
+}
+
 uint16 HitAnim::callback(uint16 msg, CallBack *caller, void *msg_data)
 {
 	if(msg == MESG_TIMED)
 	{
+		if(!shown && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		{
+			shown = true; // (once more, no longer: a map window that is not drawn)
+			return 0;
+		}
+		if(getenv("U6_SHOTS")) fprintf(stderr, "SELFTEST FLASH %d ms\n", (int)(SDL_GetTicks() - shown_at));
+		U6ObjListBridge::selftest_shot("hit");
 		message(MESG_ANIM_DONE);
 		stop();
 	}
@@ -557,6 +602,7 @@ TossAnim::TossAnim(Obj *obj, uint16 degrees, const MapCoord &start, const MapCoo
 
 TossAnim::~TossAnim()
 {
+    map_window->u6_cursor_whole();
     if(running)
     {
         DEBUG(0,LEVEL_WARNING,"deleting active TossAnim!\n");
@@ -723,6 +769,26 @@ void TossAnim::display()
 		return;
 
 	TileAnim::display();
+	u6_flight_square();
+}
+
+void ProjectileAnim::display()
+{
+	TileAnim::display();
+	u6_flight_square();
+}
+
+// the square around the tiles just drawn (MapWindow::u6_flight_over)
+void TileAnim::u6_flight_square()
+{
+	int x0 = 0x7fff, y0 = 0x7fff, x1 = -0x7fff, y1 = -0x7fff;
+	for(size_t i = 0; i < tiles.size(); i++)
+	{
+		const int x = (tx + tiles[i]->pos_x - map_window->get_cur_x()) * 16 + (int)(px + tiles[i]->px);
+		const int y = (ty + tiles[i]->pos_y - map_window->get_cur_y()) * 16 + (int)(py + tiles[i]->py);
+		x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x + 16); y1 = std::max(y1, y + 16);
+	}
+	map_window->u6_flight_over(x0, y0, x1, y1);
 }
 
 void TossAnim::hit_target()
@@ -1116,6 +1182,7 @@ ProjectileAnim::ProjectileAnim(uint16 tileNum, MapCoord *start, vector<MapCoord>
  */
 ProjectileAnim::~ProjectileAnim()
 {
+    map_window->u6_cursor_whole();
 
     for(uint32 i = 0; i < line.size(); i++)
     {
