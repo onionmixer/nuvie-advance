@@ -2620,6 +2620,7 @@ void PeerEffect::delete_self()
     if(quiet)
     {
         game->get_event()->u6_peer_read = false;
+        game->get_event()->u6_peer_end();
         map_window->set_show_cursor(false);
     }
     map_window->set_overlay(NULL);

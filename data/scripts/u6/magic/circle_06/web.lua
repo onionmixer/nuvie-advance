@@ -41,7 +41,7 @@ else
 end
 
 if not reached then
-	if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+	print("\nBlocked\n") play_sfx(SFX_FAILURE)
 	return
 end
 

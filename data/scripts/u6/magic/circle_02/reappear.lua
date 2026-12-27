@@ -15,7 +15,7 @@ u6_flight_effects("reappear") -- [U6 orig] the flight's own sounds / palette tic
 projectile(0x17f, caster.x, caster.y, sx, sy, 2)
 
 if not reached then
-	if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+	print("\nBlocked\n") play_sfx(SFX_FAILURE)
 	return
 end
 

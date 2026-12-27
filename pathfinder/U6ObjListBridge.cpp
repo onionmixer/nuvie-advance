@@ -24436,7 +24436,8 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
         // (refused); mpts saved after it; time stop (2C6A) or z != 2C5A: mpts 0; 0x83..0x85 -> 0x29E82 0x295ED(entry y,
         // x, a) then 0x29FBA; no handler (0x81, 0x86): 0x29FB1 0x26CC4(5) then 0x29FBA: 0x26CC4(10) if mpts is unchanged
         if(wt[act] < 0x81 || wt[act] > 0x86) { snprintf(b, sizeof(b), "schedule: dispatch of wt %x", wt[act]); stop(b); return false; }
-        if((status[act] & 0x80) && !(trial->flags[act] & 4)) { stop("schedule: the dispatcher's party pre-call (2AFF:005E) - not ported"); return false; }
+        Actor *live = am->get_actor((uint8)act);             // plan 127: the charm bit A0AB & 4 is the live actor's (the model's flags do not learn it)
+        if((status[act] & 0x80) && !(live && live->is_charmed())) { stop("schedule: the dispatcher's party pre-call (2AFF:005E) - not ported"); return false; }
         int c0 = mpts[act];
         if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) != 0 || trial->Z(act) != (trial->level & 0xF))
             mpts[act] = 0;

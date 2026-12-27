@@ -9,7 +9,7 @@
   	-- [U6 orig] 0x23A09-0x23A14: ds:2A48 = 1, 0x18F86, 0x12C6C before "Success" (plan 109i-42 §179)
   	if u6_spell_effects(2, "field") == false then return false end
   	if field ~= nil then fade_obj_in(field) end -- (nil, plan 112q: the new thing is an actor's record, drawn already)
-  	if caster_is_player() then print("\nSuccess\n") end
+  	print("\nSuccess\n")
   elseif made == 0 then
   	magic_not_possible()
   elseif map_can_put_obj(loc) and map_is_water(loc.x,loc.y,loc.z) == false then
@@ -18,7 +18,7 @@
      obj.x,obj.y,obj.z = loc.x,loc.y,loc.z
      Obj.moveToMap(obj)
      fade_obj_in(obj)
-     magic_success()
+     print("\nSuccess\n") -- (no sound: 0x2386F)
   else
      magic_not_possible()
   end

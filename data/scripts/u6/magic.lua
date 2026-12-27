@@ -420,7 +420,7 @@ function select_actor_with_projectile(projectile_tile, caster)
 		if g_magic_spell_num == 0x46 then
 			if not is_actor then magic_no_effect() return end
 			if not reached then
-				if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+				print("\nBlocked\n") play_sfx(SFX_FAILURE)
 				return
 			end
 			return rec
@@ -452,7 +452,7 @@ function select_actor_with_projectile(projectile_tile, caster)
 	if g_magic_spell_num == 0x46 then
 		if actor == nil then magic_no_effect() return end
 		if not reached then
-			if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+			print("\nBlocked\n") play_sfx(SFX_FAILURE)
 			return
 		end
 		return actor
@@ -508,7 +508,7 @@ function select_actor_or_obj_with_projectile(projectile_tile, caster)
 	-- [U6 orig] 0x23F43: no record or an actor before the blocked flight test.
 	if item == nil or item.luatype == "actor" then magic_no_effect() return end
 	if not reached then
-		if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+		print("\nBlocked\n") play_sfx(SFX_FAILURE)
 		return
 	end
 
@@ -568,7 +568,7 @@ print("\n")
 magic_casting_fade_effect(caster)
 if loc == nil then magic_no_effect() return end
 if not u6_spell_path(projectile_tile, caster, loc) then
-	if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+	print("\nBlocked\n") play_sfx(SFX_FAILURE)
 	return
 end
 
@@ -736,39 +736,30 @@ function magic_wind_spell(spell_num, tile_num)
 	end
 end
 
+-- [U6 orig] plan 127: the spells' result sounds 0xE / 0xD (0x22A7A .., 0x22AF5 ..) come for every caster; ds:04A5 = 0 (0x2D501, print()) holds back the text of an attack's spell only
 function magic_success()
-	if caster_is_player() then
-		print("\nSuccess\n")
-		play_sfx(SFX_SUCCESS)
-	end
+	print("\nSuccess\n")
+	play_sfx(SFX_SUCCESS)
 end
 
 function magic_no_effect()
-	if caster_is_player() then
-		print("\nNo effect\n")
-		play_sfx(SFX_FAILURE)
-	end
+	print("\nNo effect\n")
+	play_sfx(SFX_FAILURE)
 end
 
 function magic_blocked()
-	if caster_is_player() then
-		print("\nBlocked!\n")
-		play_sfx(SFX_FAILURE)
-	end
+	print("\nBlocked!\n")
+	play_sfx(SFX_FAILURE)
 end
 
 function magic_failed()
-	if caster_is_player() then
-		print("\nFailed\n")
-		play_sfx(SFX_FAILURE)
-	end
+	print("\nFailed\n")
+	play_sfx(SFX_FAILURE)
 end
 
 function magic_not_possible()
-	if caster_is_player() then
-		print("\nNot possible\n")
-		play_sfx(SFX_FAILURE)
-	end
+	print("\nNot possible\n")
+	play_sfx(SFX_FAILURE)
 end
 
 do

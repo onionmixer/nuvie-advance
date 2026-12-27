@@ -786,8 +786,10 @@ void TileAnim::u6_flight_square()
 	{
 		const int x = (tx + tiles[i]->pos_x - map_window->get_cur_x()) * 16 + (int)(px + tiles[i]->px);
 		const int y = (ty + tiles[i]->pos_y - map_window->get_cur_y()) * 16 + (int)(py + tiles[i]->py);
+		map_window->u6_flight_dry(tiles[i]->tile->data, x, y);
 		x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x + 16); y1 = std::max(y1, y + 16);
 	}
+	map_window->u6_flight_rect(x0, y0, x1, y1);
 	map_window->u6_flight_over(x0, y0, x1, y1);
 }
 

@@ -145,6 +145,7 @@ MapWindow::MapWindow(Configuration *cfg, Map *m): GUI_Widget(NULL, 0, 0, 0, 0)
  cursor_y = 0;
  show_cursor = false;
  memset(u6_cursor_gone, 0, sizeof(u6_cursor_gone));
+ memset(u6_dry_view, 0, sizeof(u6_dry_view));
  u6_parts = 0;
  show_use_cursor = false;
  show_grid = false;
@@ -1154,6 +1155,13 @@ void MapWindow::Display(bool full_redraw)
    map_ptr += tmp_map_width ;//* sizeof(uint16);
   }
 
+ // plan 127: the squares a flight went over stay redrawn until the next picture samples its rain (u6_hit_rain_screen), its tile is where it is now
+ const int view[7] = { cur_x, cur_y, cur_level, win_width, win_height, cur_x_add, cur_y_add };
+ if((!u6_normal_rain_owned && u6_hit_rain_frames.empty()) || memcmp(view, u6_dry_view, sizeof(view)) != 0)
+   u6_dry.clear();
+ memcpy(u6_dry_view, view, sizeof(view));
+ for(size_t k = 0; k < u6_dry.size(); k++)
+   u6_dry[k] &= 1;
  drawObjs();
 
  //drawAnims();
@@ -1649,6 +1657,13 @@ inline void MapWindow::drawTopTile(Tile *tile, uint16 x, uint16 y, bool toptile)
      if(tile->toptile)
        {
         screen->blit(area.x+(x*16)-cur_x_add,area.y+(y*16)-cur_y_add,tile->data,8,16,16,16,tile->transparent,&clip_rect);
+        if(!u6_dry.empty())
+          for(int i = 0; i < 256; i++)
+            {
+             const int px = x * 16 - cur_x_add + i % 16, py = y * 16 - cur_y_add + i / 16;
+             if(px >= 0 && py >= 0 && px < win_width * 16 && py < win_height * 16 && (!tile->transparent || tile->data[i] != 0xff) && (u6_dry[py * win_width * 16 + px] & 1))
+               u6_dry[py * win_width * 16 + px] = 3;
+            }
         if(tile->tile_num == u6_clock_tile) u6_clock_hands(x, y);
        }
     }
@@ -1840,6 +1855,7 @@ void MapWindow::u6_hit_rain_screen(bool next_screen, int n)
 		uint16 cx, cy;
 		if(u6_latent_clock(cx, cy)) U6DrvBlock::flag(U6DrvBlock::BACK);
 	}
+	u6_dry.clear(); // plan 127
 	frame.sampled = true; // dry at this screen boundary stays dry for this display scope
 	if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) == 0) return;
 	if(game_type == NUVIE_GAME_U6) { U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_STORM); } // plan 113s S3c-1: 0x12A5B
@@ -2034,6 +2050,29 @@ bool MapWindow::u6_over_light()
 /* [U6 orig] plan 126 3-B: 0x37CBD copies the square around its missile from a picture without the cursor (0x1297E(0)): the
  * cursor's pixels in it are gone from the screen until the flight's end (0x12C6C). x..y1: one square around all its missiles, on
  * the map window. */
+/* [U6 orig] plan 127: 0x37CBD puts the flying tile on a picture that has its rain already, then 0x37BBB draws the foreground tiles and the
+ * black cells of the square again: none of these pixels keeps a drop. x, y in the window; the square of a tile, then drawTopTile's marks */
+void MapWindow::u6_flight_dry(const unsigned char *data, int x, int y)
+{
+	const int w = win_width * 16, h = win_height * 16;
+	if(!u6_over_light())
+		return;
+	u6_dry.resize(w * h, 0);
+	for(int r = 0; r < 16; r++) for(int c = 0; c < 16; c++)
+		if(x + c >= 0 && x + c < w && y + r >= 0 && y + r < h)
+			u6_dry[(y + r) * w + x + c] |= data[r * 16 + c] != 0xff ? 3 : 1;
+}
+
+void MapWindow::u6_flight_rect(int x, int y, int x1, int y1)
+{
+	const int w = win_width * 16, h = win_height * 16;
+	if(!u6_over_light())
+		return;
+	u6_dry.resize(w * h, 0);
+	for(int r = std::max(y, 0); r < std::min(y1, h); r++) for(int c = std::max(x, 0); c < std::min(x1, w); c++)
+		u6_dry[r * w + c] |= 1;
+}
+
 void MapWindow::u6_flight_over(int x, int y, int x1, int y1)
 {
 	if(!show_cursor || !u6_over_light())
@@ -2098,6 +2137,13 @@ void MapWindow::drawRain()
 
 		if(game->get_game_type() == NUVIE_GAME_U6)
 		{
+			const int wx = x - area.x, wy = y - area.y;
+			if(!u6_dry.empty() && wx >= 0 && wy >= 0 && wx < win_width * 16 && wy < win_height * 16)
+			{
+				const uint8 dry = u6_dry[wy * win_width * 16 + wx];
+				if((dry & 2) || ((dry & 1) && tile_is_black(cur_x + wx / 16, cur_y + wy / 16)))
+					continue; // plan 127
+			}
 			screen->xor_pixel_index(8, x, y); // [U6 orig] black -> 8 (dark grey), other colours shift by 8
 			continue;
 		}

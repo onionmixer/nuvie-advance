@@ -113,6 +113,8 @@ class MapWindow: public GUI_Widget
  struct U6Cell { std::vector<std::pair<int, Actor *> > actors; std::vector<int> walk; }; // plan 126 G21
  std::map<int, U6Cell> u6_cells;
  int u6_parts; // drawTile: 0 every part, 1 the thing's own cell, 2 the others of a double size tile
+ int u6_dry_view[7]; // (the view u6_dry is of)
+ std::vector<uint8> u6_dry; // plan 127: this frame's window pixels, 1 in a flight's square, 2 no rain (a flying tile, a foreground tile over it)
  uint16 u6_cursor_gone[16]; // [U6 orig] plan 126 3-B: the cursor's pixels under a flight's drawn rectangles (0x37CBD), until its end
  bool show_use_cursor;
  bool show_grid;
@@ -205,6 +207,8 @@ class MapWindow: public GUI_Widget
  bool set_windowSize(uint16 width, uint16 height);
  bool u6_over_light(); // [U6 orig] plan 126 3-B: rain and cursor over the light (0x1297E)
  void u6_flight_over(int x, int y, int x1, int y1);
+ void u6_flight_rect(int x, int y, int x1, int y1); // plan 127: one rectangle around all the tiles of a flight (ds:ECBC-ECC2)
+ void u6_flight_dry(const unsigned char *data, int x, int y); // [U6 orig] plan 127: the pixels 0x37CBD / 0x37BBB draw over the rain
  void u6_cursor_whole() { for(int i = 0; i < 16; i++) u6_cursor_gone[i] = 0; }
  void u6_capture_indices(SDL_Surface *s);
  void set_show_cursor(bool state);

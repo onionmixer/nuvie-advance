@@ -377,7 +377,8 @@ void Actor::set_poisoned(bool poisoned)
  if(poisoned)
   {
    status_flags |= ACTOR_STATUS_POISONED;
-   new HitEffect(this); // no direct hp loss
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) // [U6 orig] plan 127: only the bit (0x2CD10, 0x21BF2, 0x12CCD, 0x31F33); the flash is their own 0x2C20F
+     new HitEffect(this); // no direct hp loss
   }
  else
   {

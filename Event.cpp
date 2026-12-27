@@ -5446,7 +5446,7 @@ bool Event::u6_scroll_read_key(const SDL_Keysym &key, char ascii) {
   if (!u6_use_read_printable(key, ascii) && keybinder->handle_always_available_keys(keybinder->get_ActionType(key)))
     return true;
   const bool well = scroll->u6_fountain_question();
-  if (!well && key.sym == SDLK_TAB && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)))
+  if (!well && !(u6_peer_read && u6_cursor_active()) && key.sym == SDLK_TAB && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)))
     return false;
   if (!u6_use_read_bios_key(key))
     return true;
@@ -5462,17 +5462,66 @@ bool Event::u6_scroll_read_key(const SDL_Keysym &key, char ascii) {
 
 /* [U6 orig] plan 125: Peer's key 0x39C16 with the map focus the Cast's Enter left (0492 1; an icon's: 0, any key ends it): Space / ESC only 0492 = 0
  * (0x169F7), an arrow moves the cell and shows the map again with it (0x16ACA, 0x1297E(1) over the view), Enter, 'C' and a member's digit take their pick
- * and end it (0x16A16, 0x16D14), the others end it. true: the key is used up. (TAB, the focus on to the panel: recorded, ends it here) */
+ * and end it (0x16A16, 0x16D14), the others end it. true: the key is used up.
+ * Plan 127: TAB (0x16979-0x169EB, 0x16D89-0x16DD6; 04BE 1) changes 0492 - 1: 2, the inventory of the selected member unless it shows; 2: 1; 0: 2 on the
+ * inventory, else 1, the cell 5,5 - and shows the map again (0x1297E(1)). 0492 2: an arrow moves the panel's cell, Enter 0x1595D / 0x15747 */
 bool Event::u6_peer_key(const SDL_Keysym &key, char ascii) {
-  if (u6_cast_0492 != 1 || !u6_cursor_active())
+  if (u6_cast_0492 < 0 || u6_cast_0492 > 2 || !u6_cursor_active())
     return false;
-  if (key.sym == SDLK_ESCAPE && !(key.mod & KMOD_ALT)) { // (the BIOS: Ctrl + ESC 011B too)
-    u6_cast_0492 = 0;
+  InventoryView *iv = view_manager->get_inventory_view();
+  View *v = view_manager->u6_logical_view();
+  const bool panel = u6_cast_0492 == 2 && (v == (View *) iv || v == (View *) view_manager->get_actor_view());
+  if ((key.sym == SDLK_ESCAPE && !(key.mod & KMOD_ALT)) // (the BIOS: Ctrl + ESC 011B too)
+      || (key.sym == SDLK_SPACE && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))) {
+    if (u6_cast_0492 == 0)
+      return false;
+    if (panel)
+      u6_tk_panel_erase(v); // 0x16125(0)
+    u6_peer_focus(0);
     return true;
   }
   if (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
     return false;
+  if (key.sym == SDLK_TAB) {
+    if (u6_cast_0492 == 0 && v != (View *) iv && v != (View *) view_manager->get_actor_view() && v != (View *) view_manager->get_party_view())
+      return false; // (04C0 0x9E / 0xA1)
+    map_window->set_overlay(NULL);
+    if (u6_cast_0492 == 1 || (u6_cast_0492 == 0 && v == (View *) iv)) {
+      if (u6_cast_0492 == 0)
+        u6_seed_cell();
+      u6_cast_0492 = 2;
+      if (v != (View *) iv)
+        u6_open_inv_panel(iv, player->u6_aboard() ? 0 : player->u6_selected_slot());
+      u6_cast_panel_cursor((View *) iv);
+    } else {
+      if (u6_cast_0492 == 0)
+        u6_seed_cell();
+      else if (panel)
+        u6_tk_panel_erase(v);
+      u6_cast_0492 = 1;
+    }
+    u6_peer_focus(u6_cast_0492);
+    if (U6ObjListBridge::get()->active())
+      map_window->u6_effect_screen(1);
+    return true;
+  }
   const sint8 d = u6_key_direction(key);
+  if (u6_cast_0492 != 1) {
+    if (d >= 0) {
+      if (!panel) {
+        u6_b6d9 = d; // (0x164EC; 0x80 is returned)
+        return false;
+      }
+      sint16 dx, dy;
+      u6_dir_step(d, dx, dy);
+      u6_tk_panel_move(v, dx, dy, d);
+      u6_peer_focus(2);
+      return true;
+    }
+    if (panel && (key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER))
+      return u6_peer_panel_enter() == 0;
+    return false;
+  }
   if (d >= 0) {
     sint16 dx, dy;
     u6_dir_step(d, dx, dy);
@@ -5490,10 +5539,6 @@ bool Event::u6_peer_key(const SDL_Keysym &key, char ascii) {
     }
     return true;
   }
-  if (key.sym == SDLK_SPACE) {
-    u6_cast_0492 = 0;
-    return true;
-  }
   const int kept = u6_0497; // (04BE 1: 0x16A20 leaves it)
   u6_eye_focus = 1;
   if (u6_eye_focus_key(key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER ? 13 : (uint8) ascii))
@@ -5501,6 +5546,63 @@ bool Event::u6_peer_key(const SDL_Keysym &key, char ascii) {
   u6_eye_focus = 0;
   u6_0497 = kept;
   return false;
+}
+
+// plan 127: 0492 = focus, the cursors nuvie shows for it
+void Event::u6_peer_focus(sint8 focus) {
+  u6_cast_0492 = focus;
+  InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  View *v = view_manager->get_current_view();
+  if (focus == 1)
+    u6_place_cell();
+  map_window->set_show_cursor(focus == 1);
+  if (iv)
+    iv->set_show_cursor(focus == 2 && v == (View *) iv);
+  if (av)
+    av->set_show_cursor(focus == 2 && v == (View *) av);
+}
+
+/* [U6 orig] plan 127: 0x16A61-0x16AB3 with 04BE 1 - 0x16125(2), 0x1595D / 0x158F7: a button's code is done by 0x17099, which reads on; without a
+ * code 0x15747's pick at the pixel ends the read (1), nothing there: read on (0) */
+int Event::u6_peer_panel_enter() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  View *v = view_manager->u6_logical_view();
+  int c, r;
+  iv->u6_cursor_0499(c, r);
+  u6_panel_pixel(true);
+  if (r >= 3 || v != (View *) iv) {
+    const int code = u6_spell_panel_action(-1, -1, c);
+    if (code > 0) {
+      if (code == 0x90 || code == 0x92)
+        u6_pick_rec = -1;
+      u6_raw_panel((uint16) code, NULL, true);
+      return 0;
+    }
+    if (code < 0)
+      iv->simulate_CB_callback();
+  }
+  int rec, px, py;
+  const bool hit = u6_panel_obj_hit(u6_cursor_px, u6_cursor_py, rec, px, py);
+  u6_pick_dark = 0;
+  u6_set_pick(-1, -1);
+  u6_pick_rec = rec;
+  if (hit) {
+    u6_pick_x = px;
+    u6_pick_y = py;
+  }
+  return hit || (r < 3 && !U6ObjListBridge::get()->active()); // (without the model no record is known: a cell ends the read all the same)
+}
+
+// [U6 orig] plan 127: the read's end keeps 0492; the Cast's common end does 0x14306's 0x16125(0) on the panel it then has (as u6_eye_end)
+void Event::u6_peer_end() {
+  if (mode == CAST_MODE && u6_cursor_active() && u6_cast_0492 >= 0 && u6_cast_0492 <= 2) {
+    u6_cmd_focus2 = u6_cmd_sdir_retained = u6_cast_0492 == 2;
+    if (view_manager->get_inventory_view())
+      view_manager->get_inventory_view()->set_show_cursor(false);
+    if (view_manager->get_actor_view())
+      view_manager->get_actor_view()->set_show_cursor(false);
+  }
 }
 
 bool Event::u6_scroll_read_return(bool well, uint16 code) {
@@ -5896,6 +5998,11 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member, bool use_key_read) {
     return true;
   }
   u6_handled_panel_refresh(NULL, true, -1, use_key_read);
+  if (use_key_read && u6_peer_read && u6_cursor_active()) { // [U6 orig] plan 127: 0x17134 (0x91) 0492 = 0; else the refresh's 0x16125(1), 0492 as it is
+    if (u6_cast_0492 == 2 && c != 0x91)
+      u6_cast_panel_cursor(view_manager->u6_logical_view());
+    u6_peer_focus(c == 0x91 ? 0 : u6_cast_0492);
+  }
   if (c == 0x90 && !use_key_read)
     u6_idle_stats_cursor();
   return true;
