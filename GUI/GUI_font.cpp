@@ -5,6 +5,7 @@
 #include <misc/SDLUtils.h>
 
 #include "Game.h"
+#include "Screen.h"
 #include "FontManager.h"
 #include "LangFont.h"
 #include "LangText.h"
@@ -180,9 +181,11 @@ void GUI_Font:: TextExtent(const char *text, int *w, int *h, int line_wrap)
  return;
 }
 
-void GUI_Font::Utf8Out(SDL_Surface* context, int x, int y, const std::string &text)
+void GUI_Font::Utf8Out(SDL_Surface* context, int x, int y, const std::string &text, std::vector<Spot> *spots)
 {
   const LangFont *lang_font = Game::get_game()->get_font_manager()->get_lang_font();
+  Screen *screen = Game::get_game()->get_screen();
+  const bool shown = screen && screen->has_large_letters() && context == screen->get_sdl_surface(); // plan 138
   for(size_t i = 0; i < text.length();)
   {
     uint32 cp;
@@ -205,7 +208,35 @@ void GUI_Font::Utf8Out(SDL_Surface* context, int x, int y, const std::string &te
       for(int c = 0; c < 8; c++)
         ((Uint8 *)cell->pixels)[r * cell->pitch + c] = glyph[r] >> (7 - c) & 1;
     SDL_Rect dst = { (Sint16)x, (Sint16)y, 8, 8 };
+    if(spots && x >= 0 && y >= 0 && x < context->w && y < context->h)
+    {
+      Uint32 ground = 0;
+      const int bpp = context->format->BytesPerPixel;
+      const Uint8 *at = (const Uint8 *)context->pixels + y * context->pitch + x * bpp;
+      if(bpp == 2)
+        ground = *(const Uint16 *)at;
+      else if(bpp == 4)
+        ground = *(const Uint32 *)at;
+      Spot s = { cp, (Sint16)x, (Sint16)y, 0, 0, 0 };
+      SDL_GetRGB(ground, context->format, &s.r, &s.g, &s.b);
+      if(!transparent)
+      { // (the letters bring their own)
+        const SDL_Color &c = fontStore->format->palette->colors[0];
+        s.r = c.r; s.g = c.g; s.b = c.b;
+      }
+      spots->push_back(s);
+    }
+    if(shown && !transparent)
+    {
+      const SDL_Color &c = fontStore->format->palette->colors[0];
+      SDL_Rect all = dst;
+      SDL_FillRect(context, &all, SDL_MapRGB(context->format, c.r, c.g, c.b));
+    }
+    if(shown)
+      screen->lang_letter_before(x, y);
     SDL_BlitSurface(cell, NULL, context, &dst);
+    if(shown)
+      screen->lang_letter_after(cp, glyph, x, y);
     SDL_FreeSurface(cell);
     x += 8;
   }

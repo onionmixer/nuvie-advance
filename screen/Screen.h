@@ -147,7 +147,8 @@ class Screen
 
    bool use_large_letters(const std::string &filename); // plan 138
    void lang_letter_before(uint16 x, uint16 y);
-   void lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y);
+   void lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y, bool edged = false);
+   bool has_large_letters() const { return large_letters != NULL; }
    void note_pointer(const SDL_Rect *area, const unsigned char *shape, const unsigned char *under); // NULL: gone
 
    void update();

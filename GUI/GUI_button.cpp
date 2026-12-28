@@ -28,6 +28,9 @@
 
 #include "nuvieDefs.h"
 #include "Game.h"
+#include "Screen.h"
+#include "FontManager.h"
+#include "LangFont.h"
 #include "LangText.h"
 #include "GUI_button.h"
 #include "GUI_loadimage.h"
@@ -164,6 +167,24 @@ void GUI_Button::ChangeTextButton(int x, int y, int w, int h, const char* text, 
   }
 }
 
+/* Plan 138: the letters came to the screen with the button's picture. Each is put there once more after its ground, so that the
+ * screen can tell them apart and show the large ones; the pixels are the same in the end. */
+void GUI_Button::note_letters(SDL_Surface *img, const std::vector<GUI_Font::Spot> &spots)
+{
+	const LangFont *lang_font = Game::get_game()->get_font_manager()->get_lang_font();
+	for(size_t i = 0; lang_font && i < spots.size(); i++)
+	{
+		const GUI_Font::Spot &s = spots[i];
+		if(s.x < 0 || s.y < 0 || s.x + 8 > img->w || s.y + 8 > img->h || area.x + s.x < 0 || area.y + s.y < 0 || !lang_font->has(s.cp))
+			continue;
+		SDL_Rect src = { s.x, s.y, 8, 8 }, dst = { (Sint16)(area.x + s.x), (Sint16)(area.y + s.y), 8, 8 }, ground = dst;
+		SDL_FillRect(surface, &ground, SDL_MapRGB(surface->format, s.r, s.g, s.b));
+		screen->lang_letter_before(area.x + s.x, area.y + s.y);
+		SDL_BlitSurface(img, &src, surface, &dst);
+		screen->lang_letter_after(s.cp, lang_font->glyph(s.cp), area.x + s.x, area.y + s.y);
+	}
+}
+
 /* Show the widget  */
 void GUI_Button:: Display(bool full_redraw)
 {
@@ -176,6 +197,11 @@ void GUI_Button:: Display(bool full_redraw)
 	  else
 	    SDL_BlitSurface(button,NULL,surface,&dest);
 	  if(screen) screen->u6_note_surface((button2!=NULL) && ((pressed[0])==1 || is_highlighted) ? button2 : button, area.x, area.y); // plan 113q
+	  if(screen && enabled && screen->has_large_letters())
+	  {
+	    const bool second = (button2!=NULL) && ((pressed[0])==1 || is_highlighted);
+	    note_letters(second ? button2 : button, lang_spots[second]);
+	  }
 	}
 	if (is_checkable)
 	{
@@ -311,6 +337,8 @@ SDL_Surface* GUI_Button::CreateTextButtonImage(int style, const char *text, int 
   SDL_Rect fillrect;
   int th,tw;
   int tx = 0, ty = 0;
+  std::vector<GUI_Font::Spot> &spots = lang_spots[style == BUTTON2D_DOWN || style == BUTTON3D_DOWN];
+  spots.clear();
   char *duptext = 0;
 
 //  SDL_Surface *img=SDL_AllocSurface(SDL_SWSURFACE,area.w,area.h,
@@ -362,7 +390,7 @@ SDL_Surface* GUI_Button::CreateTextButtonImage(int style, const char *text, int 
     break;
   }
   ty=(area.h-th) >> 1;
-  auto out = [&](int x, int y) { if(utf8 && *text) buttonFont->Utf8Out(img,x,y,shown); else buttonFont->TextOut(img,x,y,text); };
+  auto out = [&](int x, int y) { if(utf8 && *text) buttonFont->Utf8Out(img,x,y,shown,&spots); else buttonFont->TextOut(img,x,y,text); };
 
   switch (style)
   {

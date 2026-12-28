@@ -1526,11 +1526,11 @@ void Screen::lang_letter_before(uint16 x, uint16 y)
    large_letters->before(letter_pixels(surface), x, y);
 }
 
-void Screen::lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y)
+void Screen::lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y, bool edged)
 {
  const uint8 *large = large_letters ? large_font->glyph(cp) : NULL;
  if(large)
-   large_letters->after(letter_pixels(surface), cp, small, large, x, y);
+   large_letters->after(letter_pixels(surface), cp, small, large, x, y, edged);
 }
 
 void Screen::note_pointer(const SDL_Rect *area, const unsigned char *shape, const unsigned char *under)

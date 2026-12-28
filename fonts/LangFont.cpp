@@ -96,10 +96,8 @@ bool LangFont::drawChar(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 col
  for(int i = 0; i < 64; i++)
    buf[i] = glyphs[n * 8 + i / 8] & (0x80 >> (i % 8)) ? color : 0xff; // (0xff: transparent, as U6Font)
 
- if(!edged)
-   screen->lang_letter_before(x, y);
+ screen->lang_letter_before(x, y);
  screen->blit(x, y, buf, 8, 8, 8, 8, true, NULL);
- if(!edged)
-   screen->lang_letter_after(cp, &glyphs[n * 8], x, y);
+ screen->lang_letter_after(cp, &glyphs[n * 8], x, y, edged);
  return true;
 }

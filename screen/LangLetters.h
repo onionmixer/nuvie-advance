@@ -34,7 +34,7 @@ class LangLetters
  LangLetters(): clock(0), count(0) { }
 
  void before(const Pixels &screen, int x, int y);                            // about to draw a letter there
- void after(const Pixels &screen, uint32_t cp, const uint8_t *small, const uint8_t *large, int x, int y); // drawn: its 8 and its 32 bytes
+ void after(const Pixels &screen, uint32_t cp, const uint8_t *small, const uint8_t *large, int x, int y, bool edged = false); // drawn: its 8 and its 32 bytes; edged: its edge was drawn first, the ground of its strokes
  bool compose(const Pixels &screen, const Pointer *pointer, uint32_t *out);  // 2w x 2h ARGB, 0 = nothing there; false: no letter
  size_t size() const { return count; }
 
@@ -45,7 +45,8 @@ class LangLetters
   uint32_t cp;
   uint8_t small[8], large[32];
   uint32_t under[64], drawn[64];
-  uint32_t ink;
+  uint32_t ink, edge;
+  bool edged;
   uint32_t made, seen; // when it was drawn, when it was drawn or shown last
  };
  typedef std::map<uint32_t, std::vector<Cell> > Cells; // by place

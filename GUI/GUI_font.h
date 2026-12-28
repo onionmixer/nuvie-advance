@@ -10,6 +10,7 @@
 #define GUI_FONT_GUMP    2
 
 #include <string>
+#include <vector>
 
 class GUI_Font
 {
@@ -52,7 +53,8 @@ public:
   void TextExtent(const char *text, int *w, int *h, int line_wrap=0);
 
   /* plan 136: the same for UTF-8 text (a translation), one line: the characters beyond ASCII with the glyphs of the language's font */
-  void Utf8Out(SDL_Surface *context, int x, int y, const std::string &text);
+  struct Spot { Uint32 cp; Sint16 x, y; Uint8 r, g, b; }; // plan 138: a character of the language, its place and the colour of the ground there
+  void Utf8Out(SDL_Surface *context, int x, int y, const std::string &text, std::vector<Spot> *spots = NULL); // spots: takes those drawn
   int Utf8Width(const std::string &text);
 
   /* yields the center (of width) where the text should be placed or 0 if larger than width */

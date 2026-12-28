@@ -46,7 +46,7 @@ void LangLetters::before(const Pixels &screen, int x, int y)
    old[i] = load(screen.data + (y + i / 8) * screen.pitch + (x + i % 8) * screen.bytes, screen.bytes);
 }
 
-void LangLetters::after(const Pixels &screen, uint32_t cp, const uint8_t *small, const uint8_t *large, int x, int y)
+void LangLetters::after(const Pixels &screen, uint32_t cp, const uint8_t *small, const uint8_t *large, int x, int y, bool edged)
 {
  if(!inside(screen, x, y) || x != old_x || y != old_y)
    return;
@@ -66,6 +66,8 @@ void LangLetters::after(const Pixels &screen, uint32_t cp, const uint8_t *small,
  if(stroke < 0)
    return; // nothing to be seen of it
  cell.ink = cell.drawn[stroke];
+ cell.edge = cell.under[stroke];
+ cell.edged = edged;
 
  const uint32_t place = (uint32_t)y << 16 | (uint32_t)x;
  Cells::iterator here = cells.find(place);
@@ -168,8 +170,14 @@ bool LangLetters::compose(const Pixels &screen, const Pointer *pointer, uint32_t
          else
            {
             const bool ink = cell->large[j * 2 + i / 8] & (0x80 >> (i % 8));
+            bool edge = false; // (beside a stroke)
+            for(int k = 0; cell->edged && !ink && !edge && k < 9; k++)
+              {
+               const int a = i + k % 3 - 1, b = j + k / 3 - 1;
+               edge = a >= 0 && b >= 0 && a < 16 && b < 16 && (cell->large[b * 2 + a / 8] & (0x80 >> (a % 8)));
+              }
             const bool stroke = cell->small[j / 2] & (0x80 >> (i / 2));
-            out[(size_t)(y * 2 + j) * w2 + x * 2 + i] = argb(ink ? cell->ink : stroke ? cell->under[low] : cell->drawn[low], screen.bytes);
+            out[(size_t)(y * 2 + j) * w2 + x * 2 + i] = argb(ink ? cell->ink : edge ? cell->edge : stroke ? cell->under[low] : cell->drawn[low], screen.bytes);
            }
         }
    }

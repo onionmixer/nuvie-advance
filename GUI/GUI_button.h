@@ -119,6 +119,8 @@ protected:
 
 	/* The button images */
 	SDL_Surface *button,*button2;
+	std::vector<GUI_Font::Spot> lang_spots[2]; // plan 138: the characters of the language on each
+	void note_letters(SDL_Surface *img, const std::vector<GUI_Font::Spot> &spots);
 
 	/* The activation callback */
 	GUI_CallBack *callback_object;
