@@ -36,6 +36,7 @@
 #include "Dither.h"
 #include "U6misc.h"
 #include "Look.h"
+#include "LangEngine.h"
 #include "GameClock.h"
 #include "SaveManager.h"
 #include "U6ObjListBridge.h"
@@ -431,6 +432,12 @@ const char *TileManager::lookAtTile(uint16 tile_num, uint16 qty, bool show_prefi
  DEBUG(1,LEVEL_DEBUGGING,"\n");
  
  return desc_buf;
+}
+
+void TileManager::u6_name_tiles(LangEngine *engine)
+{
+ for(uint16 i = 0; i < 2048; i++)
+   engine->add_name(i, look->u6_raw(i));
 }
 
 const char *TileManager::u6_look_text(uint16 tile_num, bool plural)

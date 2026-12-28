@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <cstring>
+#include <fstream>
 
 #include "nuvieDefs.h"
 
@@ -21,6 +22,7 @@
 #include "U6misc.h"
 
 #include "LangCatalog.h"
+#include "LangEngine.h"
 #include "LangText.h"
 
 static uint32 crc32(const std::string &s)
@@ -64,6 +66,11 @@ bool LangCatalog::directory(Configuration *config, std::string &dir)
  return true;
 }
 
+LangCatalog::~LangCatalog()
+{
+ delete texts_of_engine;
+}
+
 LangCatalog *LangCatalog::create(Configuration *config)
 {
  std::string dir, path;
@@ -74,7 +81,19 @@ LangCatalog *LangCatalog::create(Configuration *config)
 
  LangCatalog *catalog = new LangCatalog();
  if(catalog->load(path))
-   return catalog;
+   {
+    // plan 136
+    const char *other = getenv("U6_LANG_ENGINE"); // (test only: another file)
+    build_path(dir, "engine.txt", path);
+    if(other)
+      path = other;
+    if(std::ifstream(path.c_str()).good()) // (none: not translated yet, the engine's texts stay English)
+      {
+       catalog->texts_of_engine = new LangEngine(*catalog);
+       catalog->load(path);
+      }
+    return catalog;
+   }
  DEBUG(0,LEVEL_ERROR,"no texts for the language: %s\n", path.c_str());
  delete catalog;
  return NULL;
@@ -118,6 +137,8 @@ bool LangCatalog::add(const std::string &key, const std::string &text)
  unsigned int script, at, crc;
  char more;
 
+ if(texts_of_engine && key.length() > 2 && key[1] == ' ' && strchr("EPDOWNX", key[0]))
+   return texts_of_engine->add(key, text);
  if(key.compare(0, 2, "V ") == 0)
    {
     values[key.substr(2)] = text;
@@ -185,6 +206,18 @@ bool LangCatalog::in_set(int set, uint32 cp) const
    if(cp >= sets[set][i].first && cp <= sets[set][i].second)
      return true;
  return false;
+}
+
+bool LangCatalog::choice(const std::string &text, size_t &at, uint32 before, std::string &out) const
+{
+ if(at + 2 >= text.length() || text[at] != '\\' || !(text[at + 1] >= '0' && text[at + 1] <= '9') || text[at + 2] != '{')
+   return false;
+ const size_t bar = text.find('|', at), end = text.find('}', at);
+ if(bar == std::string::npos || end == std::string::npos || bar > end)
+   return false;
+ out += in_set(text[at + 1] - '0', before) ? text.substr(at + 3, bar - at - 3) : text.substr(bar + 1, end - bar - 1);
+ at = end;
+ return true;
 }
 
 /* Plan 135: the script's keywords begin a word of the typed line (0x209DA), so here the longest listed word that begins at a word of the

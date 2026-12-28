@@ -30,6 +30,7 @@
 
 class Configuration;
 class Look;
+class LangEngine;
 
 // tile types stored in masktype.vga
 
@@ -176,6 +177,7 @@ class TileManager
    // [U6 orig] plan 106: the look.lzd name of a tile as 0x1D0DB + the printer's '/' (singular) and '\\' (plural)
    // sections choose it, and the tile's article bits (flags3 & 0xC0: 0 none, 1 "a ", 2 "an ", 3 "the ", 0x2FCAE)
    const char *u6_look_text(uint16 tile_num, bool plural);
+   void u6_name_tiles(LangEngine *engine); // plan 136: the English names of the tiles
    uint8 u6_article(uint16 tile_num);
    bool tile_is_stackable(uint16 tile_num);
    void update();

@@ -172,6 +172,33 @@ protected:
  uint16 lang_window_row(uint16 rows);
  void lang_draw();
  void echo_char(const std::string &c, bool utf8, bool first);
+
+ // plan 136: the engine's own texts in the translation's language. The pieces of a sentence come one by one: each is shown at once, and when the
+ // next one goes on, the window is taken back to where the sentence began and the whole is shown again.
+ struct LangState // what a text changes in the window
+ {
+  MsgLine *line; uint32 length; uint32 word; unsigned lines; uint16 line_count; uint16 display_pos; uint8 filled; bool wait_due, capitalise, page_break, just_finished;
+  bool operator==(const LangState &s) const { return line == s.line && length == s.length && word == s.word && lines == s.lines && line_count == s.line_count
+    && filled == s.filled && wait_due == s.wait_due && capitalise == s.capitalise && page_break == s.page_break; }
+ };
+ struct LangSentence
+ {
+  bool open = false;                 // the next piece may go on with it
+  bool queued = false;               // a page waits: all of it is still in the holding buffer
+  size_t held = 0;                   // the texts in the holding buffer behind it
+  std::string english, raw, shown;   // without and with the '`' marks; as shown
+  std::vector<size_t> cuts;          // the ends of its pieces in english
+  uint32 before = 0;                 // the character in front of it
+  LangState from, to;                // before it, and after its last drawing
+  std::list<MsgText *> text;         // the line it began on, as it was
+  MsgLine *full = NULL;              // the full line in front of an empty one: its last word may still move
+  std::list<MsgText *> full_text;
+ } lang_text;
+ LangState lang_window_state();
+ bool lang_engine_text(const std::string &s, Font *f, uint8 color, bool zero_width_at);
+ bool lang_take_back();
+ void lang_text_end();
+ void utf8_draw(const std::string &s);
  void unecho_char();
 
  uint16 cursor_wait;
@@ -250,6 +277,8 @@ private:
   u6_input_line = NULL; u6_input_col = 0; u6_input_panel = false;
  }
  ~MsgScroll();
+ MsgScroll(const MsgScroll &) = delete;
+ MsgScroll &operator=(const MsgScroll &) = delete;
 
  void init(Configuration *cfg, Font *f);
 
@@ -287,6 +316,7 @@ private:
  void display_string(std::string s, uint8 color, bool include_on_map_window);
  bool utf8_ready(); // plan 134: translated text can be shown now (else the caller prints the English one)
  bool display_utf8(const std::string &text, const char *english = NULL); // plan 133: translated text (english: what it stands for, for the test log); false: not shown
+ std::string lang_count(bool from_here); // plan 136 (test only)
  void display_fmt_string(const char *format, ...);
  void message(const char *string) { display_string(string); display_prompt(); }
 

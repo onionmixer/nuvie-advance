@@ -568,12 +568,8 @@ bool ConverseInterpret::lang_text(uint32 at, const string &raw, string &out)
         }
         else if(c == '\\' && isdigit((unsigned char)n) && i + 2 < t->length() && (*t)[i + 2] == '{')
         {
-            const size_t bar = t->find('|', i), end = t->find('}', i);
-            if(bar == string::npos || end == string::npos || bar > end)
+            if(!lang->choice(*t, i, LangText::last(out), out))
                 return false;
-            const bool first = lang->in_set(n - '0', LangText::last(out));
-            out += first ? t->substr(i + 3, bar - i - 3) : t->substr(bar + 1, end - bar - 1);
-            i = end;
         }
         else if(c == '\\' && n)
         {

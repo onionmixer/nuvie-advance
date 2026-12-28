@@ -224,6 +224,8 @@ set(SOURCE_FILES
     input/libhangul/hangulkeyboard.h
     fonts/LangCatalog.cpp
     fonts/LangCatalog.h
+    fonts/LangEngine.cpp
+    fonts/LangEngine.h
     fonts/U6Font.cpp
     fonts/U6Font.h
     fonts/WOUFont.cpp

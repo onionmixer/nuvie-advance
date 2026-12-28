@@ -6619,6 +6619,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         MsgScroll *m=g->get_scroll(); const std::string word=luaL_checkstring(L,2);
         for(int y=m->area.h/8-1;y>=0;y--) for(int x=0;x<m->area.w/8;x++) if(m->get_token_string_at_pos(m->area.x+8*x+4,m->area.y+8*y+4)==word) { m->MouseUp(m->area.x+8*x+4,m->area.y+8*y+4,SDL_BUTTON_LEFT); lua_pushboolean(L,1); return 1; }
         lua_pushboolean(L,0); return 1; }
+    else if(!strcmp(op,"scroll-count")) { lua_pushstring(L,g->get_scroll()->lang_count(lua_toboolean(L,2)).c_str()); return 1; } // plan 136 (test only): what the window counts since the last call with true
+    else if(!strcmp(op,"scroll-mark")) { static MsgScroll::U6Mark mark; if(lua_toboolean(L,2)) lua_pushboolean(L,g->get_scroll()->u6_erase_to(mark)); else { mark = g->get_scroll()->u6_mark(); lua_pushboolean(L,1); } return 1; } // plan 136 (test only): a mark taken; [2] true: back to it
+    else if(!strcmp(op,"scroll-autobreak")) { g->get_scroll()->set_autobreak(lua_toboolean(L,2)); return 0; } // plan 136 (test only)
     else if(!strcmp(op,"utf8-text")) { lua_pushboolean(L,g->get_scroll()->display_utf8(luaL_checkstring(L,2))); return 1; } // plan 133 (test only)
     else if(!strcmp(op,"utf8-remove")) { g->get_scroll()->remove_char(); return 0; } // plan 133 (test only): the window's last character
     else if(!strcmp(op,"utf8-width")) { MsgText t(luaL_checkstring(L,2),g->get_font_manager()->get_font(0)); t.utf8=true; lua_pushinteger(L,t.getDisplayWidth()); lua_pushinteger(L,t.length()); return 2; } // plan 133 (test only)

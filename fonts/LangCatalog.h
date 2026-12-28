@@ -25,6 +25,7 @@
 #include <vector>
 
 class Configuration;
+class LangEngine;
 
 class LangCatalog
 {
@@ -35,18 +36,28 @@ class LangCatalog
  std::map<uint32, std::map<std::string, std::string> > words; // [script]: a word as it is typed -> the game's; EVERY: for all scripts
  enum { EVERY = 0xFFFF }; // (no script has this number)
  std::vector<std::pair<uint32, uint32> > sets[10];
+ LangEngine *texts_of_engine; // plan 136: the engine's own texts (NULL: the language has none)
 
  public:
+
+ LangCatalog() : texts_of_engine(NULL) { }
+ ~LangCatalog();
 
  static bool directory(Configuration *config, std::string &dir); // data/lang/<language>; false: English
  static LangCatalog *create(Configuration *config);              // NULL: English, or the language has no texts
 
  const std::string *converse(uint32 script, uint32 at, const std::string &english) const; // NULL: none, or for other bytes
  const std::string &value(const std::string &english) const;     // as it is when there is none
+ bool has_value(const std::string &english) const { return values.count(english) != 0; }
  bool in_set(int set, uint32 cp) const;
+ bool choice(const std::string &text, size_t &at, uint32 before, std::string &out) const; // "\1{A|B}" at `at': A or B behind out, at: its '}'; false: none there
+ LangEngine *engine() const { return texts_of_engine; }
  std::string typed_line(uint32 script, const std::string &line) const; // plan 135: a line typed in the language -> the English one the script reads
 
  protected:
+
+ LangCatalog(const LangCatalog &);
+ LangCatalog &operator=(const LangCatalog &);
 
  bool load(const std::string &filename);
  bool add(const std::string &key, const std::string &text);

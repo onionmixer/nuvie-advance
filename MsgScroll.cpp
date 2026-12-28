@@ -32,6 +32,7 @@
 #include "FontManager.h"
 #include "LangText.h"
 #include "LangCatalog.h"
+#include "LangEngine.h"
 #include "InputMethod.h"
 #include "Font.h"
 #include "GamePalette.h"
@@ -353,6 +354,7 @@ MsgScroll::MsgScroll(Configuration *cfg, Font *f) : GUI_Widget(NULL, 0, 0, 0, 0)
 MsgScroll::~MsgScroll()
 {
  lang_read_abort();
+ lang_text_end();
  delete lang_method;
  std::list<MsgLine *>::iterator msg_line;
  std::list<MsgText *>::iterator msg_text;
@@ -525,6 +527,8 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
  if(f == NULL)
    f = font;
+ if(lang_engine_text(s, f, color, zero_width_at)) // plan 136
+   return;
 
  msg_text = new MsgText(s, f, zero_width_at);
  msg_text->color = color;
@@ -563,7 +567,13 @@ bool MsgScroll::display_utf8(const std::string &text, const char *english)
       fprintf(stderr, "U6SCROLL %s\n", english);
     fprintf(stderr, "U6SCROLL-UTF8 %s\n", s.c_str());
    }
+ lang_text_end();
+ utf8_draw(s);
+ return true;
+}
 
+void MsgScroll::utf8_draw(const std::string &s)
+{
  bool on = false;
  for(size_t i = 0; i < s.length();)
    {
@@ -584,6 +594,176 @@ bool MsgScroll::display_utf8(const std::string &text, const char *english)
    }
 
  process_holding_buffer();
+}
+
+MsgScroll::LangState MsgScroll::lang_window_state()
+{
+ LangState s;
+ s.line = msg_buf.empty() ? NULL : msg_buf.back();
+ s.length = s.line ? s.line->length() : 0;
+ s.word = u6_word;
+ s.lines = u6_lines;
+ s.line_count = line_count;
+ s.display_pos = display_pos;
+ s.filled = u6_line_filled;
+ s.wait_due = u6_wait_due;
+ s.capitalise = capitalise_next_letter;
+ s.page_break = page_break;
+ s.just_finished = just_finished_page_break;
+ return s;
+}
+
+std::string MsgScroll::lang_count(bool from_here)
+{
+ static LangState f;
+ const LangState s = lang_window_state();
+ if(from_here)
+   f = s;
+ char b[120];
+ snprintf(b, sizeof(b), "word %u lines %u count %d filled %d due %d capital %d break %d length %u top %d finished %d", s.word, s.lines - f.lines, s.line_count - f.line_count, s.filled, s.wait_due, s.capitalise, s.page_break, s.length, (int)msg_buf.size() - s.display_pos, s.just_finished);
+ return b;
+}
+
+void MsgScroll::lang_text_end()
+{
+ lang_text.open = false;
+ for(; !lang_text.text.empty(); lang_text.text.pop_front())
+   delete lang_text.text.front();
+ for(; !lang_text.full_text.empty(); lang_text.full_text.pop_front())
+   delete lang_text.full_text.front();
+ lang_text.full = NULL;
+}
+
+/* a line as it was */
+static void lang_put_back(MsgLine *line, const std::list<MsgText *> &text)
+{
+ for(; !line->text.empty(); line->text.pop_front())
+   delete line->text.front();
+ line->total_length = 0;
+ for(std::list<MsgText *>::const_iterator t = text.begin(); t != text.end(); ++t)
+   {
+    line->text.push_back(new MsgText(**t));
+    line->total_length += (*t)->length();
+   }
+}
+
+/* The sentence off the window again: the lines behind the one it began on, and that line as it was - a word that began in front of the sentence
+ * may have moved to the next line with it, so taking characters away is not enough. False: not there any more (nothing done). */
+bool MsgScroll::lang_take_back()
+{
+ if(lang_text.queued)
+   {
+    for(; holding_buffer.size() > lang_text.held; holding_buffer.pop_back())
+      delete holding_buffer.back();
+    return true;
+   }
+ MsgLine *line = lang_text.from.line;
+ if(std::find(msg_buf.begin(), msg_buf.end(), line) == msg_buf.end()
+    || (lang_text.full && std::find(msg_buf.begin(), msg_buf.end(), lang_text.full) == msg_buf.end()))
+   return false;
+ for(; msg_buf.back() != line; msg_buf.pop_back())
+   {
+    if(msg_buf.back() == u6_held_line)
+      u6_held_line = NULL;
+    if(msg_buf.back() == u6_input_line)
+      u6_input_line = NULL;
+    delete msg_buf.back();
+   }
+ lang_put_back(line, lang_text.text);
+ if(lang_text.full)
+   lang_put_back(lang_text.full, lang_text.full_text);
+ u6_word = lang_text.from.word;
+ u6_lines = lang_text.from.lines;
+ line_count = lang_text.from.line_count;
+ display_pos = lang_text.from.display_pos;
+ if(display_pos > 0 && msg_buf.size() < (uint32)display_pos + scroll_height) // (the oldest line left meanwhile)
+   display_pos = msg_buf.size() > scroll_height ? msg_buf.size() - scroll_height : 0;
+ u6_line_filled = lang_text.from.filled;
+ u6_wait_due = lang_text.from.wait_due;
+ capitalise_next_letter = lang_text.from.capitalise;
+ just_finished_page_break = lang_text.from.just_finished;
+ scroll_updated = true;
+ return true;
+}
+
+/* Plan 136: a piece of the engine's own texts, translated. False: shown as ever (English, or a text of another kind). */
+bool MsgScroll::lang_engine_text(const std::string &s, Font *f, uint8 color, bool zero_width_at)
+{
+ Game *game = Game::get_game();
+ LangEngine *engine = game->get_lang_catalog() ? game->get_lang_catalog()->engine() : NULL;
+
+ if(engine == NULL)
+   return false;
+ if(game->is_new_style() || game->get_scroll() != this || f != font || is_garg_font() || color != font_color || zero_width_at || prompt_text
+    || U6DrvBlock::on() || !utf8_ready() || s.find_first_of("\t<>*@") != std::string::npos)
+   {
+    lang_text_end();
+    return false;
+   }
+ if(engine->needs_names())
+   game->get_tile_manager()->u6_name_tiles(engine);
+ if(game->get_player() && game->get_player()->get_actor()) // (none: no character yet)
+   engine->set_player(game->get_player()->get_name());
+
+ LangSentence &l = lang_text;
+ const bool goes_on = l.open && (l.queued ? holding_buffer.size() > l.held : holding_buffer.empty()) && lang_window_state() == l.to;
+ if(!goes_on)
+   {
+    lang_text_end();
+    l.english.clear();
+    l.raw.clear();
+    l.shown.clear();
+    l.cuts.clear();
+    l.from = lang_window_state();
+    l.held = holding_buffer.size();
+    l.queued = page_break;
+    l.before = 0;
+    if(l.held)
+      l.before = LangText::last(holding_buffer.back()->s);
+    else if(l.from.line && l.from.filled && l.from.length == 0 && msg_buf.size() > 1)
+      {
+       l.full = *++msg_buf.rbegin();
+       for(std::list<MsgText *>::const_iterator t = l.full->text.begin(); t != l.full->text.end(); ++t)
+         {
+          l.full_text.push_back(new MsgText(**t));
+          l.before = LangText::last((*t)->s);
+         }
+      }
+    else if(l.from.line)
+      for(std::list<MsgText *>::const_iterator t = l.from.line->text.begin(); t != l.from.line->text.end(); ++t)
+        {
+         l.text.push_back(new MsgText(**t));
+         l.before = LangText::last((*t)->s);
+        }
+   }
+ for(size_t i = 0; i < s.length(); i++)
+   if(s[i] != '`') // (its capital letter is the English text's)
+     l.english += s[i];
+ l.raw += s;
+ l.cuts.push_back(l.english.length());
+
+ size_t tail;
+ std::string text = LangText::valid(engine->translate(l.english, l.cuts, l.before, tail));
+ const bool ended = s[s.length() - 1] == '\n';
+ if(l.english.find_first_not_of(" \n", tail) != std::string::npos && (ended || tail == 0))
+   text = l.raw; // (a line in two languages is worse than an English one)
+ if(getenv("U6_SCROLL_TRACE")) // (test only)
+   fprintf(stderr, "U6SCROLL-LANG%s %s\n", text == l.raw ? "=" : "", text.c_str());
+ fprintf(stdout, "%s", s.c_str());
+ fflush(stdout);
+
+ bool kept = true;
+ if(goes_on && text.compare(0, l.shown.length(), l.shown) == 0 && l.shown.find(LangText::MARK_ON) == std::string::npos)
+   utf8_draw(text.substr(l.shown.length()));
+ else if(!goes_on || (kept = lang_take_back()))
+   utf8_draw(text);
+ else // (the line it began on is gone)
+   utf8_draw(s);
+ l.shown = text;
+ l.to = lang_window_state();
+ l.open = kept && !ended && l.from.line && (l.queued ? holding_buffer.size() > l.held : !page_break && holding_buffer.empty());
+ if(!l.open)
+   lang_text_end();
  return true;
 }
 
@@ -2150,6 +2330,7 @@ void MsgScroll::u6_line_mark()
 
 MsgScroll::U6Mark MsgScroll::u6_mark()
 {
+ lang_text_end(); // plan 136: what is in front of a mark stays as it is
  U6Mark mark;
  mark.line = msg_buf.empty() || !holding_buffer.empty() ? NULL : msg_buf.back();
  mark.col = mark.line ? mark.line->length() : 0;
