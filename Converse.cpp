@@ -469,6 +469,7 @@ bool Converse::start(uint8 n)
  */
 void Converse::stop()
 {
+	scroll->lang_read_abort(); // (plan 135: a talk stopped in its line)
 	scroll->set_talking(false);
     MsgScroll *system_scroll = Game::get_game()->get_scroll();
 
@@ -831,6 +832,8 @@ void Converse::poll_input(const char *allowed, bool nonblock)
         // [U6 orig] plan 109 §513 2b C3a-2: ASK 0xF7 / INPUTSTR 0xF9 / INPUT 0xFB read with the line editor 0x1737A(0x32, E732)
         // (0x20DE2-0x20E53): up to 50 keys 0x20..0x7E (0x173FA-0x17409); set_input_mode(false) clears the cap again
         scroll->set_input_max_length(0x32);
+    if(!allowed_input && uses_u6_original_scroll() && conv_i->get_input_opcode() == U6OP_ASK)
+        scroll->lang_read_begin(script_num); // plan 135: what is said to somebody may be typed in the translation's language
     need_input = true;
     conv_i->wait();
     // [U6 orig] plan 109 §513 W6-1b-6b-4a: ASKC (0xF8) / INPUTNUM (0xFC) read 0x17099 (20AD3.c 157 / 194): a latch left by

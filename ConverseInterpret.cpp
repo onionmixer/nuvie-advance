@@ -556,7 +556,7 @@ bool ConverseInterpret::lang_text(uint32 at, const string &raw, string &out)
         {
             string v = n == 'G' ? converse->player->get_gender_title() : n == 'N' ? converse->name : n == 'P' ? converse->player->get_name()
                      : n == 'T' ? converse->clock->get_time_of_day_string() : n == 'Y' ? get_ystr() : converse->get_svar(n == 'Z' ? U6TALK_VAR_INPUT : n - '0');
-            out += n == 'P' || n == 'Z' ? v : lang->value(v);
+            out += n == 'Z' ? converse->scroll->lang_typed_for(v) : n == 'P' ? v : lang->value(v); // (plan 135: $Z as it was typed)
             i++;
         }
         else if(c == '#' && isdigit((unsigned char)n))

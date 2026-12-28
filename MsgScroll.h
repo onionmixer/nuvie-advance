@@ -49,6 +49,7 @@
 using std::list;
 
 
+class InputMethod;
 class Configuration;
 class Font;
 class Actor;
@@ -146,6 +147,27 @@ protected:
  uint8 u6_ed_img[50] = {}; bool u6_ed_set[50] = {}; // plan 109 §513 2b C3c: 0x1737A's in-place edit of E732 - the key stored at each position
  bool u6_key_wait = false;
  bool u6_break_explicit = false; // plan 109 §513 W6-1b-6b-4a: the page break is a '*' wait (not an automatic one)
+
+ // plan 135: a talk's line typed in the translation's language: its own text here, the English one into input_buf when it is read
+ InputMethod *lang_method = NULL;     // (made at the first such line; NULL: the language has none)
+ bool lang_method_made = false;
+ bool lang_reading = false;
+ uint32 lang_script = 0;
+ std::string lang_line;               // typed so far, UTF-8
+ std::string lang_shown;              // what the input method is still composing, shown behind it
+ struct { uint16 line_count; unsigned lines; bool wait_due; uint8 filled; uint32 word; } lang_before; // (the counts without lang_shown)
+ std::string lang_typed, lang_english; // the last line read: as typed, and its English
+ bool lang_toggle_held = false;       // the toggle key is still down: its repeats do nothing
+ bool lang_sdl_text = false;          // SDL's text input was on
+ bool lang_key(const SDL_Keysym &key);
+ bool lang_add(const std::string &text);
+ bool lang_remove();
+ void lang_show();
+ void lang_hide();
+ void lang_sync();
+ void lang_read_end(bool submit);
+ void echo_char(const std::string &c, bool utf8, bool first);
+ void unecho_char();
 
  uint16 cursor_wait;
  uint32 u6_shown_lines(uint32 &from); // plan 126: the first line of msg_buf on the window -> the number of lines that may be shown
@@ -288,6 +310,7 @@ private:
  bool get_page_break() { return(page_break); }
 
  GUI_status KeyDown(SDL_Keysym key);
+ GUI_status KeyUp(SDL_Keysym key);
  GUI_status MouseUp(int x, int y, int button);
  GUI_status MouseWheel(sint32 x, sint32 y);
  virtual std::string get_token_string_at_pos(uint16 x, uint16 y);
@@ -326,6 +349,10 @@ private:
  bool u6_fountain_question() const;
  bool u6_fountain_answer(uint16 code);
  std::string get_input();
+ void lang_read_begin(uint32 script); // plan 135: (after set_input_mode) this line may be typed in the translation's language
+ void lang_read_abort() { if(lang_reading) lang_read_end(false); }
+ const std::string &lang_typed_for(const std::string &english) const { return !lang_typed.empty() && english == lang_english ? lang_typed : english; } // plan 135: $Z as the player typed it
+ std::string lang_state() const; // (test only)
  const char *peek_at_input();
  void request_input(CallBack *caller, void *user_data);
  void cancel_input_request() { request_input(NULL, NULL); }

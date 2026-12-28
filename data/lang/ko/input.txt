@@ -1,0 +1,3 @@
+# plan 135: how the text of this language is typed (input/InputMethod.cpp)
+method hangul
+layout 2

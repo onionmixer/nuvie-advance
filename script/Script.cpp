@@ -6611,6 +6611,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"prompt")) { MsgScroll *ms=g->get_scroll(); ms->display_string("\n"); ms->display_prompt(); return 0; } // plan 113s S3c-4b (test only)
     else if(!strcmp(op,"prompt-show")) { lua_pushboolean(L,g->get_scroll()->u6_prompt_show()); return 1; } // plan 126 (test only): the prompt a harness without the main loop still owes
     else if(!strcmp(op,"window-text")) { std::string r; for(int y=0; y<10; y++) for(int x=0; x<17; x++) { char h[4]; snprintf(h,sizeof(h),"%02X",g->get_scroll()->u6_cell_char(x,y)&0xFF); r+=h; } lua_pushstring(L,r.c_str()); return 1; } // plan 126 (test only)
+    else if(!strcmp(op,"lang-line")) { lua_pushstring(L,g->get_scroll()->lang_state().c_str()); return 1; } // plan 135 (test only, read-only): the talk's line in the translation's language
+    else if(!strcmp(op,"scroll-click")) { // plan 135 (test only): the left button let go over the last word of the window that is the text -> found
+        MsgScroll *m=g->get_scroll(); const std::string word=luaL_checkstring(L,2);
+        for(int y=m->area.h/8-1;y>=0;y--) for(int x=0;x<m->area.w/8;x++) if(m->get_token_string_at_pos(m->area.x+8*x+4,m->area.y+8*y+4)==word) { m->MouseUp(m->area.x+8*x+4,m->area.y+8*y+4,SDL_BUTTON_LEFT); lua_pushboolean(L,1); return 1; }
+        lua_pushboolean(L,0); return 1; }
     else if(!strcmp(op,"utf8-text")) { lua_pushboolean(L,g->get_scroll()->display_utf8(luaL_checkstring(L,2))); return 1; } // plan 133 (test only)
     else if(!strcmp(op,"utf8-remove")) { g->get_scroll()->remove_char(); return 0; } // plan 133 (test only): the window's last character
     else if(!strcmp(op,"utf8-width")) { MsgText t(luaL_checkstring(L,2),g->get_font_manager()->get_font(0)); t.utf8=true; lua_pushinteger(L,t.getDisplayWidth()); lua_pushinteger(L,t.length()); return 2; } // plan 133 (test only)

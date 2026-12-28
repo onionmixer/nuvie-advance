@@ -31,6 +31,8 @@
 #include "U6misc.h"
 #include "FontManager.h"
 #include "LangText.h"
+#include "LangCatalog.h"
+#include "InputMethod.h"
 #include "Font.h"
 #include "GamePalette.h"
 #include "GUI.h"
@@ -350,6 +352,8 @@ MsgScroll::MsgScroll(Configuration *cfg, Font *f) : GUI_Widget(NULL, 0, 0, 0, 0)
 
 MsgScroll::~MsgScroll()
 {
+ lang_read_abort();
+ delete lang_method;
  std::list<MsgLine *>::iterator msg_line;
  std::list<MsgText *>::iterator msg_text;
 
@@ -1119,6 +1123,8 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
 {
  bool do_callback = false;
 
+ if(lang_reading)
+   lang_read_end(!state && !input_escaped); // (plan 135: the English line into input_buf; SDL's text input as before - ahead of the callback below)
  input_keyboard_only = false; // first: a callback below may open new input and set it again
  input_max_length = 0;
  // (a key's own line, once it is echoed, is counted: 0x163BF was before it)
@@ -1291,6 +1297,9 @@ GUI_status MsgScroll::KeyDown(SDL_Keysym key)
 
     if(page_break == false && input_mode == false)
         return(GUI_PASS);
+
+    if(input_mode && !page_break && lang_key(key)) // plan 135: the input method first
+        return GUI_YUM;
 
     bool is_printable = isprint(ascii);
     // The limited ASCII editor (0x1737A) ignores extended keys; arrows do not select a pending character.
@@ -1516,7 +1525,18 @@ GUI_status MsgScroll::MouseUp(int x, int y, int button)
             return(GUI_YUM);
         }
 
-        for(i=0;i < token_str.length(); i++)
+        if(lang_reading) // plan 135: a word of the translation, without the signs around it
+        {
+            std::string word;
+            for(i=0;i < token_str.length(); i++)
+                if((uint8)token_str[i] >= 0x80 || isalnum(token_str[i]))
+                    word += token_str[i];
+            if(lang_method)
+                lang_method->flush();
+            lang_sync();
+            lang_add(word);
+        }
+        else for(i=0;i < token_str.length(); i++)
         {
         	if(isalnum(token_str[i]))
         		input_buf_add_char(token_str[i]);
@@ -1649,7 +1669,8 @@ void MsgScroll::Display(bool full_redraw)
    clearCursor(area.x + 8 * cursor_x, area.y + cursor_y * 8);
   }
 
- if(show_cursor && (msg_buf.size() <= scroll_height || display_pos == msg_buf.size() - scroll_height))
+ // (more: a letter taken back over a row's start; the window does not scroll back)
+ if(show_cursor && (msg_buf.size() <= scroll_height || display_pos >= msg_buf.size() - scroll_height))
  {
    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->user_paused())
      { U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::GLYPH); U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::WAIT); } // plan 113s S3c-1: the key wait 0x154AE's 0x148C6, 0x3B832
@@ -1742,6 +1763,8 @@ void MsgScroll::set_page_break()
 bool MsgScroll::input_buf_add_char(char c)
 {
  input_char = 0;
+ if(lang_reading)
+   return lang_add(std::string(1, c));
  if(input_max_length && (input_buf.size() >= input_max_length || (unsigned char)c < 0x20 || (unsigned char)c > 0x7E))
    return false; // 0x1737A: ignore before changing the buffer or its displayed text
  MsgText token;
@@ -1773,16 +1796,207 @@ bool MsgScroll::input_buf_add_char(char c)
 
  // Add char to scroll buffer
 
- if(u6_input_line == NULL && input_buf.length() == 1)
+ echo_char(std::string(1, c), false, input_buf.length() == 1);
+
+ return true;
+}
+
+void MsgScroll::echo_char(const std::string &c, bool utf8, bool first)
+{
+ MsgText token;
+
+ if(u6_input_line == NULL && first)
    u6_line_mark(); // (the question may have waited for a page break when the input was opened)
- token.s.assign(&c, 1);
+ token.s = c;
  token.font = font;
  token.color = get_input_font_color();
  token.literal = true;
+ token.utf8 = utf8;
 
  parse_token(&token);
+ scroll_updated = true;
+}
 
+#define LANG_LINE_MAX 49 // (50 letters leave ds:E732 without its NUL: a named stop of the talk)
+
+/* Plan 135: the open line of a talk (ASK) takes what the player types in the translation's language. The line is kept here, apart from
+ * input_buf and the image of ds:E732: they get the English line at the end, as if it had been typed without a correction. */
+void MsgScroll::lang_read_begin(uint32 script)
+{
+ Game *game = Game::get_game();
+
+ if(game->get_lang_catalog() == NULL || !u6_line_input() || !utf8_ready())
+   return;
+ if(!lang_method_made)
+   {
+    lang_method = InputMethod::create(game->get_config(), game->get_keybinder());
+    lang_method_made = true;
+   }
+ lang_reading = true;
+ lang_script = script;
+ lang_line.clear();
+ lang_shown.clear();
+ lang_sdl_text = false;
+ lang_toggle_held = false;
+ if(lang_method)
+   {
+    lang_method->reset();
+    lang_sdl_text = SDL_IsTextInputActive() == SDL_TRUE; // (the system's input method keeps away)
+    if(lang_sdl_text)
+      SDL_StopTextInput();
+   }
+}
+
+/* submit: the line is read; else it is given up (ESC, a talk that ends in it) */
+void MsgScroll::lang_read_end(bool submit)
+{
+ if(submit)
+   {
+    if(lang_method)
+      lang_method->flush();
+    lang_sync();
+    lang_typed = lang_line;
+    lang_english = Game::get_game()->get_lang_catalog()->typed_line(lang_script, lang_line);
+    input_buf = lang_english;
+    for(size_t i = 0; i < input_buf.length() && i < sizeof(u6_ed_img); i++) // (as input_buf_add_char)
+      {
+       u6_ed_img[i] = (uint8)input_buf[i];
+       u6_ed_set[i] = true;
+      }
+   }
+ lang_reading = false;
+ lang_line.clear();
+ lang_shown.clear();
+ if(lang_method)
+   lang_method->reset();
+ if(lang_sdl_text && SDL_WasInit(SDL_INIT_VIDEO))
+   SDL_StartTextInput();
+ lang_sdl_text = false;
+}
+
+/* a key goes to the input method first; false: it is the line editor's */
+bool MsgScroll::lang_key(const SDL_Keysym &key)
+{
+ if(!lang_reading || lang_method == NULL)
+   return false;
+ if(lang_method->is_toggle(key) || (lang_toggle_held && lang_method->is_toggle_key(key.sym))) // (its Shift may be let go first)
+   {
+    if(!lang_toggle_held)
+      {
+       lang_method->toggle();
+       lang_sync();
+      }
+    lang_toggle_held = true;
+    return true;
+   }
+ const char c = InputMethod::typed(key, true);
+ if(c == 0 && key.sym != SDLK_BACKSPACE && key.sym != SDLK_RETURN && key.sym != SDLK_KP_ENTER && key.sym != SDLK_ESCAPE)
+   return true; // (none of the line's keys, as in KeyDown: what is being composed stays)
+ if(lang_method->is_on())
+   {
+    const bool taken = lang_method->key(key);
+    lang_sync();
+    if(taken)
+      return true;
+   }
+ if(c)
+   lang_add(std::string(1, c)); // (SDL's text input is off: its Shift is done here)
+ return c != 0;
+}
+
+GUI_status MsgScroll::KeyUp(SDL_Keysym key)
+{
+ if(lang_method && lang_method->is_toggle_key(key.sym))
+   lang_toggle_held = false;
+ return GUI_PASS; // (as GUI_Widget)
+}
+
+/* what the input method has finished goes into the line, what it is composing is shown behind it */
+void MsgScroll::lang_sync()
+{
+ if(lang_method == NULL)
+   return;
+ const std::string done = lang_method->take_commit();
+ if(done.empty() && lang_method->preedit().text == lang_shown)
+   return;
+ lang_hide();
+ if(!done.empty())
+   lang_add(done);
+ if(LangText::cells(lang_line) + LangText::cells(lang_method->preedit().text) > LANG_LINE_MAX)
+   lang_method->reset();
+ lang_show();
+}
+
+bool MsgScroll::lang_add(const std::string &text)
+{
+ const std::string s = LangText::valid(text);
+ bool all = true;
+ uint32 cp;
+
+ input_char = 0;
+ for(size_t i = 0; i < s.length();)
+   {
+    const size_t n = LangText::next(s, i, cp);
+    if(cp < 0x20 || cp == 0x7F || LangText::cells(lang_line) >= LANG_LINE_MAX)
+      all = false;
+    else
+      {
+       lang_line.append(s, i, n);
+       echo_char(s.substr(i, n), true, lang_line.length() == n);
+      }
+    i += n;
+   }
+ return all;
+}
+
+bool MsgScroll::lang_remove()
+{
+ if(lang_line.empty())
+   return false;
+ lang_line.erase(LangText::offset(lang_line, LangText::cells(lang_line) - 1));
+ unecho_char();
+ scroll_updated = true;
  return true;
+}
+
+/* what is being composed: a cell filled by it begins a new line each time it is shown again - the page counts one */
+void MsgScroll::lang_show()
+{
+ uint32 cp;
+
+ lang_shown = lang_method->preedit().text;
+ lang_before.line_count = line_count;
+ lang_before.lines = u6_lines;
+ lang_before.wait_due = u6_wait_due;
+ lang_before.filled = u6_line_filled;
+ lang_before.word = u6_word;
+ for(size_t i = 0; i < lang_shown.length();)
+   {
+    const size_t n = LangText::next(lang_shown, i, cp);
+    echo_char(lang_shown.substr(i, n), true, lang_line.empty() && i == 0);
+    i += n;
+   }
+}
+
+void MsgScroll::lang_hide()
+{
+ if(lang_shown.empty())
+   return;
+ for(size_t n = LangText::cells(lang_shown); n; n--)
+   unecho_char();
+ lang_shown.clear();
+ line_count = lang_before.line_count;
+ u6_lines = lang_before.lines;
+ u6_wait_due = lang_before.wait_due;
+ u6_line_filled = lang_before.filled;
+ u6_word = lang_before.word;
+ scroll_updated = true;
+}
+
+std::string MsgScroll::lang_state() const
+{
+ return std::string(lang_reading ? "R" : "-") + (lang_method == NULL ? "0" : lang_method->is_on() ? "1" : "2")
+        + (SDL_IsTextInputActive() ? "T" : "-") + "|" + lang_line + "|" + lang_shown + "|" + input_buf;
 }
 
 void MsgScroll::u6_line_mark()
@@ -1849,6 +2063,8 @@ void MsgScroll::u6_line_rewind()
 
 bool MsgScroll::input_buf_remove_char()
 {
+ if(lang_reading)
+   return lang_remove();
  if(input_buf.length())
    {
     input_buf.erase(input_buf.length() - 1, 1);
@@ -1860,6 +2076,16 @@ bool MsgScroll::input_buf_remove_char()
        Game::get_game()->get_view_manager()->u6_ptext_poll();
        return true;
       }
+    unecho_char();
+    return true;
+   }
+
+ return false;
+}
+
+/* the last typed cell off the window */
+void MsgScroll::unecho_char()
+{
     if(game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style() && u6_line_reader && u6_input_line)
       {
        // [U6 orig] plan 123: 0x15592(8) - one cell back, over a row's start to the last cell of the row before (the empty line a full one adds)
@@ -1872,14 +2098,9 @@ bool MsgScroll::input_buf_remove_char()
          }
        msg_buf.back()->remove_char();
        u6_line_filled = 0;
-       return true;
+       return;
       }
     remove_char();
-
-    return true;
-   }
-
- return false;
 }
 
 bool MsgScroll::has_input()

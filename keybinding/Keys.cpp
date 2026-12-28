@@ -600,27 +600,14 @@ static void skipspace(string &s) {
 }
 
 
-void KeyBinder::ParseLine(char *line)
+/* the key at the start of s (its name taken off; keycode: without the modifiers), as in the key files: "Shift-SPACE", "Ctrl-a", "RALT"; false: none */
+static bool read_key(string &s, SDL_Keysym &k, string &keycode)
 {
 	size_t i;
-	SDL_Keysym k;
-	ActionType a;
-	k.sym      = SDLK_UNKNOWN;
-	k.mod      = KMOD_NONE;
-	string s = line, u;
-	string d, desc, keycode;
-	bool show;
-	
-	skipspace(s);
-	
-	// comments and empty lines
-	if (s.length() == 0 || s[0] == '#')
-		return;
-	
-	u = s;
-	u = to_uppercase(u);
-	
-	// get key
+	string u = to_uppercase(s);
+
+	k.sym = SDLK_UNKNOWN;
+	k.mod = KMOD_NONE;
 	while (s.length() && !isspace(s[0])) {
 		// check modifiers
 		if (u.substr(0,4) == "ALT-") {
@@ -641,7 +628,7 @@ void KeyBinder::ParseLine(char *line)
 			
 			if (t.length() == 0) {
 				cerr << "Keybinder: parse error in line: " << s << endl;
-				return;
+				return false;
 			} else if (t.length() == 1) {
 				// translate 1-letter keys straight to SDL_Keycode
 				char c = t[0];
@@ -660,16 +647,43 @@ void KeyBinder::ParseLine(char *line)
 					k.sym = (*key_index).second;
 				} else {
 					cerr << "Keybinder: unsupported key: " << keycode << endl;
-					return;
+					return false;
 				}
 			}
 		}
 	}
-	
 	if (k.sym == SDLK_UNKNOWN) {
 		cerr << "Keybinder: parse error in line: " << s << endl;
-		return;
+		return false;
 	}
+	return true;
+}
+
+bool KeyBinder::parse_key(const string &name, SDL_Keysym &key)
+{
+	string s = name, keycode;
+	skipspace(s);
+	return read_key(s, key, keycode) && s.find_first_not_of(chardata.whitespace) == string::npos;
+}
+
+void KeyBinder::ParseLine(char *line)
+{
+	size_t i;
+	SDL_Keysym k;
+	ActionType a;
+	string s = line;
+	string d, desc, keycode;
+	bool show;
+	
+	skipspace(s);
+	
+	// comments and empty lines
+	if (s.length() == 0 || s[0] == '#')
+		return;
+	
+	// get key
+	if (!read_key(s, k, keycode))
+		return;
 	
 	// get function
 	skipspace(s);

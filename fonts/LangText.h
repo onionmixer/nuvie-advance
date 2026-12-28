@@ -86,6 +86,30 @@ namespace LangText
   return r;
  }
 
+ inline void append(std::string &s, uint32 cp)
+ {
+  if(cp < 0x80)
+    s += (char)cp;
+  else if(cp < 0x800)
+   {
+    s += (char)(0xC0 | cp >> 6);
+    s += (char)(0x80 | (cp & 0x3F));
+   }
+  else if(cp < 0x10000)
+   {
+    s += (char)(0xE0 | cp >> 12);
+    s += (char)(0x80 | (cp >> 6 & 0x3F));
+    s += (char)(0x80 | (cp & 0x3F));
+   }
+  else
+   {
+    s += (char)(0xF0 | cp >> 18);
+    s += (char)(0x80 | (cp >> 12 & 0x3F));
+    s += (char)(0x80 | (cp >> 6 & 0x3F));
+    s += (char)(0x80 | (cp & 0x3F));
+   }
+ }
+
  inline size_t cells(const std::string &s)
  {
   size_t n = 0;

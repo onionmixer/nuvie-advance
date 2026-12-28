@@ -1,0 +1,4 @@
+libhangul 0.2.0 (https://github.com/libhangul/libhangul), LGPL 2.1 or later (COPYING). The files are not changed.
+Taken from the main branch on 2026-12-28; sha256 of the archive bd7b853a33963d070dbe82285138ec6ca4fa79b7e37a6002e4090a01f95a466e.
+Only the composition of Hangul: hangul/hangulctype.c, hangulinputcontext.c, hangulkeyboard.c and their headers, with the built-in keyboards
+(no ENABLE_EXTERNAL_KEYBOARDS, no ENABLE_NLS). The Hanja part is left out.

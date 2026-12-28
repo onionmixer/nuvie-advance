@@ -210,6 +210,17 @@ set(SOURCE_FILES
     fonts/LangFont.cpp
     fonts/LangFont.h
     fonts/LangText.h
+    input/HangulInput.cpp
+    input/HangulInput.h
+    input/InputMethod.cpp
+    input/InputMethod.h
+    input/libhangul/hangul-gettext.h
+    input/libhangul/hangul.h
+    input/libhangul/hangulctype.c
+    input/libhangul/hangulinputcontext.c
+    input/libhangul/hangulinternals.h
+    input/libhangul/hangulkeyboard.c
+    input/libhangul/hangulkeyboard.h
     fonts/LangCatalog.cpp
     fonts/LangCatalog.h
     fonts/U6Font.cpp
@@ -615,6 +626,7 @@ include_directories(conf)
 include_directories(files)
 include_directories(fonts)
 include_directories(GUI)
+include_directories(input)
 include_directories(keybinding)
 include_directories(lua)
 include_directories(menus)

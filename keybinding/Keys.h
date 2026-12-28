@@ -137,6 +137,9 @@ public:
  private:
 	void ParseText(char *text, int len);
 	void ParseLine(char *line);
+public:
+	bool parse_key(const std::string &name, SDL_Keysym &key); // plan 135: a key by its name in the key files; false: no such key
+private:
 	void FillParseMaps();
 #ifdef HAVE_JOYSTICK_SUPPORT
 	joy_axes_pairs get_axes_pair(int axis);
