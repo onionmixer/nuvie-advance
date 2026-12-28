@@ -34,6 +34,8 @@
 #define FONT_UP_ARROW_CHAR   19
 #define FONT_DOWN_ARROW_CHAR 20
 
+#include <string>
+
 class Configuration;
 class Screen;
 class U6Shape;
@@ -60,6 +62,9 @@ private:
    uint16 drawString(Screen *screen, const char *str, uint16 x, uint16 y);
    uint16 drawString(Screen *screen, const char *str, uint16 x, uint16 y, uint8 color, uint8 highlight_color);
    uint16 drawString(Screen *screen, const char *str, uint16 string_len, uint16 x, uint16 y, uint8 color, uint8 highlight_color);
+
+   uint16 drawUtf8(Screen *screen, const std::string &str, uint16 x, uint16 y, uint8 color); // plan 133: translated text, no '@' marks
+   uint16 getUtf8Width(const std::string &str);
 
    uint16 drawChar(Screen *screen, uint8 char_num, uint16 x, uint16 y);
    virtual uint16 drawChar(Screen *screen, uint8 char_num, uint16 x, uint16 y,

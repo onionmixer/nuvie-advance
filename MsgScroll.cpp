@@ -30,6 +30,7 @@
 #include "Configuration.h"
 #include "U6misc.h"
 #include "FontManager.h"
+#include "LangText.h"
 #include "Font.h"
 #include "GamePalette.h"
 #include "GUI.h"
@@ -82,11 +83,14 @@ void MsgText::copy(MsgText *msg_text)
  color = msg_text->color;
  zero_width_at = msg_text->zero_width_at;
  literal = msg_text->literal;
+ utf8 = msg_text->utf8;
  drv = msg_text->drv;
 }
 
 uint32 MsgText::length()
 {
+	if(utf8)
+		return LangText::cells(s);
 	// [U6 orig] 0x17A84 stores the marker in ds:057D without taking a column.
 	// 0x17901 advances ds:057A for each glyph; 0x175C1 tests the wrap.
 	return s.length() - (zero_width_at ? std::count(s.begin(), s.end(), '@') : 0);
@@ -94,6 +98,8 @@ uint32 MsgText::length()
 
 uint16 MsgText::getDisplayWidth()
 {
+	if(utf8)
+		return font->getUtf8Width(s);
 	if(!zero_width_at)
 		return font->getStringWidth(s.c_str());
 
@@ -128,9 +134,9 @@ void MsgLine::append(MsgText *new_text)
     msg_text = text.back();
 
  if(msg_text && msg_text->font == new_text->font && msg_text->color == new_text->color
-    && msg_text->zero_width_at == new_text->zero_width_at
+    && msg_text->zero_width_at == new_text->zero_width_at && msg_text->utf8 == new_text->utf8
     && (msg_text->drv == new_text->drv || (msg_text->drv && new_text->drv && *msg_text->drv == *new_text->drv)) // plan 115a
-    && new_text->s.length() == 1 && new_text->s[0] != ' ')
+    && (new_text->utf8 ? new_text->length() : new_text->s.length()) == 1 && new_text->s[0] != ' ')
    msg_text->s.append(new_text->s);
  else
   {
@@ -156,9 +162,9 @@ void MsgLine::remove_char()
  if(msg_text->s.empty())
    return;
 
- if(!msg_text->zero_width_at || msg_text->s[msg_text->s.length() - 1] != '@')
+ if(msg_text->utf8 || !msg_text->zero_width_at || msg_text->s[msg_text->s.length() - 1] != '@')
    total_length--;
- msg_text->s.erase(msg_text->s.length() - 1, 1);
+ msg_text->s.erase(msg_text->utf8 ? LangText::offset(msg_text->s, msg_text->length() - 1) : msg_text->s.length() - 1);
 
  if(msg_text->s.length() == 0)
    {
@@ -183,8 +189,8 @@ void MsgLine::take_end(uint32 cols, std::list<MsgText *> &out)
        cols -= len;
        continue;
       }
-    size_t i = t->s.length();
-    for(uint32 k = 0; i > 0 && (k < cols || (t->zero_width_at && t->s[i - 1] == '@')); i--)
+    size_t i = t->utf8 ? LangText::offset(t->s, len - cols) : t->s.length();
+    for(uint32 k = 0; !t->utf8 && i > 0 && (k < cols || (t->zero_width_at && t->s[i - 1] == '@')); i--)
       if(!t->zero_width_at || t->s[i - 1] != '@')
         k++;
     MsgText *end = new MsgText();
@@ -528,6 +534,40 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
 }
 
+/* Plan 133: translated text. A keyword (MARK_ON .. MARK_OFF) is a text of its own in the highlight colour, so a line break leaves its colour
+ * alone; the marks themselves are not kept. Not while the panel takes the text (0xB6BE). */
+bool MsgScroll::display_utf8(const std::string &text)
+{
+ const std::string s = LangText::valid(text);
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && vm && vm->u6_window == 0xB6BE)
+   return false;
+ if(getenv("U6_SCROLL_TRACE")) // (test only)
+   fprintf(stderr, "U6SCROLL-UTF8 %s\n", s.c_str());
+
+ bool on = false;
+ for(size_t i = 0; i < s.length();)
+   {
+    if(s[i] == LangText::MARK_ON || s[i] == LangText::MARK_OFF)
+      {
+       on = s[i++] == LangText::MARK_ON;
+       continue;
+      }
+    const char marks[] = { LangText::MARK_ON, LangText::MARK_OFF, '\0' };
+    size_t e = s.find_first_of(marks, i);
+    if(e == std::string::npos)
+      e = s.length();
+    MsgText *msg_text = new MsgText(s.substr(i, e - i), font);
+    msg_text->color = on && keyword_highlight ? font_highlight_color : font_color;
+    msg_text->utf8 = true;
+    holding_buffer.push_back(msg_text);
+    i = e;
+   }
+
+ process_holding_buffer();
+ return true;
+}
+
 // process text tokens till we either run out or hit a page break.
 
  void MsgScroll::process_holding_buffer()
@@ -611,6 +651,7 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
     token = new MsgText(input->s.substr(0,i), font, input->zero_width_at);
     token->color = input->color;
     token->literal = input->literal;
+    token->utf8 = input->utf8;
 	input->s.erase(0,i);
 	if(input->s.length() == 0)
 	  {
@@ -643,7 +684,7 @@ bool MsgScroll::parse_token(MsgText *token)
  const bool plain = u6_orig && token->literal;
  const bool gt_letter = u6_orig && token->s[0] == '>' && U6ObjListBridge::get()->code_gt_letter();
  const bool lt_kept = u6_orig && U6ObjListBridge::get()->code_lt_kept();
- if(u6_orig && !plain && U6ObjListBridge::get()->code_waits(U6ObjListBridge::CodeFate::TEXT))   // S3c-4b
+ if(u6_orig && !plain && !token->utf8 && U6ObjListBridge::get()->code_waits(U6ObjListBridge::CodeFate::TEXT))   // S3c-4b
    for(size_t k = 0; k < token->s.length(); k++) if(token->s[k] != '\t') U6ObjListBridge::get()->code_text((uint8)token->s[k]);
  // [U6 orig] 0x17AC1 prints nothing without a '<' before it either
  // [U6 orig] 0x17AB6 / 0x17AC1..: a font / case mark prints nothing - the full line and the wait before it stay as they were
@@ -694,7 +735,8 @@ bool MsgScroll::parse_token(MsgText *token)
     {
       if(capitalise_next_letter)
       {
-        token->s[0] = toupper(token->s[0]);
+        if(!token->utf8 || (uint8)token->s[0] < 0x80)
+          token->s[0] = toupper(token->s[0]);
         capitalise_next_letter = false;
       }
       std::list<MsgText *> word;
@@ -723,7 +765,9 @@ bool MsgScroll::parse_token(MsgText *token)
         while(!can_fit_token_on_msgline(msg_line, token))
         {
           size_t k = 0;
-          for(uint32 room = scroll_width - msg_line->total_length; k < token->s.length(); k++)
+          if(token->utf8)
+            k = LangText::offset(token->s, scroll_width - msg_line->total_length);
+          else for(uint32 room = scroll_width - msg_line->total_length; k < token->s.length(); k++)
             if(!(token->zero_width_at && token->s[k] == '@') && room-- == 0)
               break;
           if(k)
@@ -783,7 +827,8 @@ bool MsgScroll::parse_token(MsgText *token)
     {
       if(capitalise_next_letter)
       {
-        token->s[0] = toupper(token->s[0]);
+        if(!token->utf8 || (uint8)token->s[0] < 0x80)
+          token->s[0] = toupper(token->s[0]);
         capitalise_next_letter = false;
       }
 
@@ -933,6 +978,16 @@ int MsgScroll::u6_cell_char(uint16 col, uint16 row)
  uint32 at = 0;
  for(std::list<MsgText *>::iterator t = (*l)->text.begin(); t != (*l)->text.end(); t++)
    {
+    if((*t)->utf8)
+      {
+       uint32 cp;
+       for(size_t k = 0; k < (*t)->s.length();)
+         {
+          k += LangText::next((*t)->s, k, cp);
+          if(at++ == col) return cp < 0x80 ? cp : 0; // (none of the original's characters)
+         }
+       continue;
+      }
     for(size_t k = 0; k < (*t)->s.length(); k++)
       if(!((*t)->zero_width_at && (*t)->s[k] == '@') && at++ == col) return (uint8)(*t)->s[k];
    }
@@ -1598,6 +1653,9 @@ inline void MsgScroll::drawLine(Screen *screen, MsgLine *msg_line, uint16 line_y
    {
     token = *iter;
 	U6DrvBlock::Replay as_printed(token->drv ? token->drv.get() : &U6DrvBlock::as_set()); // plan 115a
+	if(token->utf8)
+	  token->font->drawUtf8(screen, token->s, area.x + left_margin + total_length * 8, area.y+line_y*8, token->color);
+	else
 	token->font->drawString(screen, token->s.c_str(), area.x + left_margin + total_length * 8, area.y+line_y*8, token->color, font_highlight_color); //FIX for hardcoded font height
 	total_length += token->length();
    }

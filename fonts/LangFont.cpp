@@ -1,0 +1,83 @@
+/*
+ *  LangFont.cpp
+ *  Nuvie
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ */
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+
+#include "nuvieDefs.h"
+
+#include "NuvieIOFile.h"
+#include "Screen.h"
+
+#include "LangFont.h"
+
+static uint32 le32(const unsigned char *p)
+{
+ return p[0] | p[1] << 8 | p[2] << 16 | (uint32)p[3] << 24;
+}
+
+bool LangFont::load(const std::string &filename)
+{
+ NuvieIOFileRead file;
+
+ if(file.open(filename) == false)
+   return false;
+
+ const uint32 size = file.get_size();
+ unsigned char *data = file.readAll();
+ if(data == NULL)
+   return false;
+
+ // "NVLF", version 1, the count, the code points in order, the glyphs
+ bool ok = size >= 12 && memcmp(data, "NVLF", 4) == 0 && le32(data + 4) == 1;
+ const uint32 count = ok ? le32(data + 8) : 0;
+ ok = ok && count <= 0x110000 && size == 12 + count * 12;
+ if(ok)
+   {
+    code_points.resize(count);
+    for(uint32 i = 0; i < count && ok; i++)
+      {
+       code_points[i] = le32(data + 12 + i * 4);
+       ok = i == 0 || code_points[i] > code_points[i - 1];
+      }
+    glyphs.assign(data + 12 + count * 4, data + size);
+   }
+ free(data);
+
+ if(!ok)
+   {
+    code_points.clear();
+    glyphs.clear();
+    DEBUG(0,LEVEL_ERROR,"not a language font: %s\n", filename.c_str());
+   }
+ return ok;
+}
+
+int LangFont::find(uint32 cp) const
+{
+ std::vector<uint32>::const_iterator i = std::lower_bound(code_points.begin(), code_points.end(), cp);
+ return i != code_points.end() && *i == cp ? (int)(i - code_points.begin()) : -1;
+}
+
+bool LangFont::drawChar(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 color) const
+{
+ const int n = find(cp);
+ if(n < 0)
+   return false;
+
+ unsigned char buf[64];
+ for(int i = 0; i < 64; i++)
+   buf[i] = glyphs[n * 8 + i / 8] & (0x80 >> (i % 8)) ? color : 0xff; // (0xff: transparent, as U6Font)
+
+ screen->blit(x, y, buf, 8, 8, 8, 8, true, NULL);
+ return true;
+}

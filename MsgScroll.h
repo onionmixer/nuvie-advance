@@ -62,6 +62,7 @@ class MsgText
  uint8 color;
  bool zero_width_at;
  std::shared_ptr<U6DrvBlock::State> drv; // plan 115a: the driver's block when it was printed (none: as the program sets it)
+ bool utf8 = false;      // plan 133: translated text (LangText.h): a character, not a byte, is a cell; no '@' marks
  bool literal = false;   // plan 113s S3c-4b: the prompt's "%>" (0x17E07) and typed characters: 0x1753A itself, not 0x17A13 - no marks
 
  MsgText();
@@ -257,6 +258,7 @@ private:
  void display_string(std::string s, uint16 length, uint8 lang_num);
  void display_string(std::string s, bool include_on_map_window=true);
  void display_string(std::string s, uint8 color, bool include_on_map_window);
+ bool display_utf8(const std::string &text); // plan 133: translated text; false: not shown (the caller prints the English one)
  void display_fmt_string(const char *format, ...);
  void message(const char *string) { display_string(string); display_prompt(); }
 

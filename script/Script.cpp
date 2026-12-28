@@ -38,6 +38,7 @@
 #include "Effect.h"
 #include "EffectManager.h"
 #include "MsgScroll.h"
+#include "FontManager.h"
 #include "Player.h"
 #include "U6Actor.h"
 #include "Party.h"
@@ -6610,6 +6611,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"prompt")) { MsgScroll *ms=g->get_scroll(); ms->display_string("\n"); ms->display_prompt(); return 0; } // plan 113s S3c-4b (test only)
     else if(!strcmp(op,"prompt-show")) { lua_pushboolean(L,g->get_scroll()->u6_prompt_show()); return 1; } // plan 126 (test only): the prompt a harness without the main loop still owes
     else if(!strcmp(op,"window-text")) { std::string r; for(int y=0; y<10; y++) for(int x=0; x<17; x++) { char h[4]; snprintf(h,sizeof(h),"%02X",g->get_scroll()->u6_cell_char(x,y)&0xFF); r+=h; } lua_pushstring(L,r.c_str()); return 1; } // plan 126 (test only)
+    else if(!strcmp(op,"utf8-text")) { lua_pushboolean(L,g->get_scroll()->display_utf8(luaL_checkstring(L,2))); return 1; } // plan 133 (test only)
+    else if(!strcmp(op,"utf8-remove")) { g->get_scroll()->remove_char(); return 0; } // plan 133 (test only): the window's last character
+    else if(!strcmp(op,"utf8-width")) { MsgText t(luaL_checkstring(L,2),g->get_font_manager()->get_font(0)); t.utf8=true; lua_pushinteger(L,t.getDisplayWidth()); lua_pushinteger(L,t.length()); return 2; } // plan 133 (test only)
     else if(!strcmp(op,"bag-text")) { g->get_scroll()->display_string(b->ds_text(0x2002,"\n\nCan't move to another person's bag.\n")); return 0; } // plan 113s S3c-6 (test only): Event.cpp prints it so
     else if(!strcmp(op,"spell-describe")) { g->get_magic()->show_spell_description((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113s S3c-6 (test only)
     else if(!strcmp(op,"text-line")) { lua_pushstring(L,g->get_scroll()->u6_test_line((int)luaL_checkinteger(L,2)).c_str()); return 1; } // plan 113s S3c-4 (test only, read-only)

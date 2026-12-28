@@ -29,6 +29,7 @@
 
 class Configuration;
 class Font;
+class LangFont;
 
 #define NUVIE_FONT_NORMAL 0
 #define NUVIE_FONT_GARG   1
@@ -41,6 +42,7 @@ class FontManager
  uint16 num_fonts;
  Font *conv_font;
  Font *conv_garg_font;
+ LangFont *lang_font; // plan 133: the glyphs of the language in the configuration (none: English)
  unsigned char *conv_font_data;
  uint8 *conv_font_widths;
  public:
@@ -54,6 +56,7 @@ class FontManager
  Font *get_font(uint16 font_number);
  Font *get_conv_font() { return conv_font; }
  Font *get_conv_garg_font() { return conv_garg_font; }
+ LangFont *get_lang_font() { return lang_font; }
 
  protected:
 
@@ -61,6 +64,7 @@ class FontManager
  bool initWOU(std::string filename);
  bool initWOUSystemFont();
  bool initConvFonts(nuvie_game_t game_type);
+ void initLangFont();
 };
 
 #endif /* __FontManager_h__ */

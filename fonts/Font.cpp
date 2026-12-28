@@ -35,6 +35,9 @@
 #include "U6Shape.h"
 
 #include "Font.h"
+#include "FontManager.h"
+#include "LangFont.h"
+#include "LangText.h"
 #include "Game.h"
 
 Font::Font()
@@ -81,6 +84,38 @@ uint16 Font::drawString(Screen *screen, const char *str, uint16 string_len, uint
    }
  highlight = false;
  return font_len;
+}
+
+/* Plan 133: ASCII in this font, anything else from the language's font ('?' when it has no such glyph). */
+uint16 Font::drawUtf8(Screen *screen, const std::string &str, uint16 x, uint16 y, uint8 color)
+{
+ const LangFont *lang_font = Game::get_game()->get_font_manager()->get_lang_font();
+ uint16 len = 0;
+ uint32 cp;
+
+ for(size_t i = 0; i < str.length();)
+   {
+    i += LangText::next(str, i, cp);
+    if(cp >= 0x80 && lang_font && lang_font->drawChar(screen, cp, x + len, y, color))
+       len += 8;
+    else
+       len += drawChar(screen, get_char_num(cp < 0x80 ? cp : '?'), x + len, y, color);
+   }
+ return len;
+}
+
+uint16 Font::getUtf8Width(const std::string &str)
+{
+ const LangFont *lang_font = Game::get_game()->get_font_manager()->get_lang_font();
+ uint16 w = 0;
+ uint32 cp;
+
+ for(size_t i = 0; i < str.length();)
+   {
+    i += LangText::next(str, i, cp);
+    w += cp >= 0x80 && lang_font && lang_font->has(cp) ? 8 : getCharWidth(cp < 0x80 ? cp : '?');
+   }
+ return w;
 }
 
 uint8 Font::get_char_num(uint8 c)

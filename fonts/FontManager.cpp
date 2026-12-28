@@ -35,6 +35,7 @@
 #include "ConvFont.h"
 #include "U6Font.h"
 #include "WOUFont.h"
+#include "LangFont.h"
 #include "U6misc.h"
 
 FontManager::FontManager(Configuration *cfg)
@@ -44,6 +45,7 @@ FontManager::FontManager(Configuration *cfg)
 
  conv_font = NULL;
  conv_garg_font = NULL;
+ lang_font = NULL;
  conv_font_data = NULL;
  conv_font_widths = NULL;
 }
@@ -65,6 +67,7 @@ FontManager::~FontManager()
  {
    delete conv_garg_font;
  }
+ delete lang_font;
  if(conv_font_data)
  {
    free(conv_font_data);
@@ -115,7 +118,40 @@ bool FontManager::initU6()
  num_fonts++;
 
  free(font_data);
+ initLangFont();
  return true;
+}
+
+/* Plan 133: config/<game>/language names the directory data/lang/<language>; its font8.dat has the characters u6.ch lacks. */
+void FontManager::initLangFont()
+{
+ std::string language, path;
+
+ config->value(config_get_game_key(config) + "/language", language, "en");
+ if(language.empty() || language == "en")
+   return;
+ if(language.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos)
+   {
+    DEBUG(0,LEVEL_ERROR,"language \"%s\" is not a name\n", language.c_str());
+    return;
+   }
+
+ config->value("config/datadir", path, "");
+ const char *parts[] = { "lang", language.c_str(), "font8.dat" };
+ for(int i = 0; i < 3; i++)
+   {
+    std::string next;
+    build_path(path, parts[i], next);
+    path = next;
+   }
+
+ lang_font = new LangFont();
+ if(!lang_font->load(path))
+   {
+    DEBUG(0,LEVEL_ERROR,"no font for the language \"%s\" (%s)\n", language.c_str(), path.c_str());
+    delete lang_font;
+    lang_font = NULL;
+   }
 }
 
 bool FontManager::initWOU(std::string filename)
