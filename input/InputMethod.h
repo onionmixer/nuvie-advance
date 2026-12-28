@@ -39,11 +39,14 @@ class InputMethod
  };
  struct Candidates
  {
-  std::vector<std::string> items; // the page shown now
-  size_t selected, page, pages;
+  std::vector<std::string> items; // the page shown now, numbered from 1
+  size_t selected, page, pages;   // from 0; how many pages
+  Candidates() : selected(0), page(0), pages(0) {}
  };
 
  static InputMethod *create(Configuration *config, KeyBinder *keybinder); // NULL: English, or the language has no method
+
+ void set_toggle(Configuration *config, KeyBinder *keybinder);
 
  virtual ~InputMethod() {}
 
@@ -66,6 +69,12 @@ class InputMethod
  InputMethod() : on(true) { toggle_key.sym = SDLK_UNKNOWN; toggle_key.mod = KMOD_NONE; }
 
  static bool modifier(SDL_Keycode sym);
+
+ public:
+
+ static bool edits(SDL_Keycode sym) { return sym == SDLK_BACKSPACE || sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_ESCAPE; } // the line's keys that are no characters
+
+ protected:
 
  std::string commit;
 

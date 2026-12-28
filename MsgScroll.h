@@ -166,6 +166,11 @@ protected:
  void lang_hide();
  void lang_sync();
  void lang_read_end(bool submit);
+ bool lang_window = false;            // the candidates, or a part being converted, are on the screen
+ struct LangCell { std::string text; uint16 x, y; bool plain; }; // plain: the one chosen now
+ uint16 lang_candidate_cells(std::vector<LangCell> &cells) const; // -> the rows of the window
+ uint16 lang_window_row(uint16 rows);
+ void lang_draw();
  void echo_char(const std::string &c, bool utf8, bool first);
  void unecho_char();
 
@@ -353,6 +358,8 @@ private:
  void lang_read_abort() { if(lang_reading) lang_read_end(false); }
  const std::string &lang_typed_for(const std::string &english) const { return !lang_typed.empty() && english == lang_english ? lang_typed : english; } // plan 135: $Z as the player typed it
  std::string lang_state() const; // (test only)
+ std::string lang_window_text(); // (test only)
+ void lang_set_method(InputMethod *method); // (test only)
  const char *peek_at_input();
  void request_input(CallBack *caller, void *user_data);
  void cancel_input_request() { request_input(NULL, NULL); }

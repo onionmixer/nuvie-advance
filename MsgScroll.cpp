@@ -1663,6 +1663,7 @@ void MsgScroll::Display(bool full_redraw)
     }
    else
      cursor_x = area.x;
+   lang_draw();
   }
  else
   {
@@ -1865,6 +1866,9 @@ void MsgScroll::lang_read_end(bool submit)
       }
    }
  lang_reading = false;
+ if(lang_window)
+   scroll_updated = true;
+ lang_window = false;
  lang_line.clear();
  lang_shown.clear();
  if(lang_method)
@@ -1889,9 +1893,6 @@ bool MsgScroll::lang_key(const SDL_Keysym &key)
     lang_toggle_held = true;
     return true;
    }
- const char c = InputMethod::typed(key, true);
- if(c == 0 && key.sym != SDLK_BACKSPACE && key.sym != SDLK_RETURN && key.sym != SDLK_KP_ENTER && key.sym != SDLK_ESCAPE)
-   return true; // (none of the line's keys, as in KeyDown: what is being composed stays)
  if(lang_method->is_on())
    {
     const bool taken = lang_method->key(key);
@@ -1899,9 +1900,10 @@ bool MsgScroll::lang_key(const SDL_Keysym &key)
     if(taken)
       return true;
    }
+ const char c = InputMethod::typed(key, true);
  if(c)
    lang_add(std::string(1, c)); // (SDL's text input is off: its Shift is done here)
- return c != 0;
+ return c != 0 || !InputMethod::edits(key.sym); // (none of the line's keys, as in KeyDown: nothing)
 }
 
 GUI_status MsgScroll::KeyUp(SDL_Keysym key)
@@ -1917,14 +1919,153 @@ void MsgScroll::lang_sync()
  if(lang_method == NULL)
    return;
  const std::string done = lang_method->take_commit();
+ if(lang_window || lang_method->candidates() || lang_method->preedit().to)
+   {
+    lang_window = lang_method->candidates() || lang_method->preedit().to;
+    scroll_updated = true;
+   }
  if(done.empty() && lang_method->preedit().text == lang_shown)
    return;
  lang_hide();
  if(!done.empty())
    lang_add(done);
  if(LangText::cells(lang_line) + LangText::cells(lang_method->preedit().text) > LANG_LINE_MAX)
-   lang_method->reset();
+   {
+    lang_method->reset();
+    lang_window = false;
+   }
  lang_show();
+}
+
+/* the page of candidates in the cells of a window as wide as this one: "1xx 2yy 3zz", and the page of the pages at the end */
+uint16 MsgScroll::lang_candidate_cells(std::vector<LangCell> &cells) const
+{
+ const InputMethod::Candidates *c = lang_reading && lang_method ? lang_method->candidates() : NULL;
+ uint16 x = 0, y = 0;
+
+ if(c == NULL || (c->items.empty() && c->pages < 2))
+   return 0;
+ for(size_t i = 0; i < c->items.size() + (c->pages > 1 ? 1 : 0); i++)
+   {
+    char number[32];
+    LangCell cell;
+    if(i < c->items.size())
+      snprintf(number, sizeof(number), "%u", (unsigned)(i + 1));
+    else
+      snprintf(number, sizeof(number), "%u/%u", (unsigned)(c->page + 1), (unsigned)c->pages);
+    cell.text = i < c->items.size() ? number + LangText::valid(c->items[i]) : number;
+    cell.plain = i < c->items.size() && i == c->selected;
+    if(LangText::cells(cell.text) > scroll_width)
+      cell.text.erase(LangText::offset(cell.text, scroll_width));
+    const uint16 w = LangText::cells(cell.text);
+    if(x + w > scroll_width)
+      {
+       if(y + 1 >= scroll_height)
+         break; // (no room: a method's page should be shorter)
+       x = 0;
+       y++;
+      }
+    if(i == c->items.size())
+      x = scroll_width - w;
+    cell.x = x;
+    cell.y = y;
+    cells.push_back(cell);
+    x += w + 1;
+   }
+ return y + 1;
+}
+
+/* where the window of candidates goes: over the rows before the line's first, else under the cursor, else at the top */
+uint16 MsgScroll::lang_window_row(uint16 rows)
+{
+ uint32 from, n = 0;
+ uint16 first = cursor_y;
+
+ const uint32 lines = u6_shown_lines(from);
+ for(std::list<MsgLine *>::iterator l = msg_buf.begin(); l != msg_buf.end() && n < lines; l++, n++)
+   if(*l == u6_input_line)
+     {
+      first = n > from ? n - from : 0;
+      break;
+     }
+ if(first >= scroll_height)
+   first = scroll_height - 1; // (scrolled back)
+ if(first >= rows)
+   return first - rows;
+ return cursor_y + 1 + rows <= scroll_height ? cursor_y + 1 : 0;
+}
+
+/* over the text just drawn: the part of the composed text that is being converted, and the candidates, in the colours the other way round */
+void MsgScroll::lang_draw()
+{
+ std::vector<LangCell> cells;
+ const uint16 left = area.x + left_margin;
+
+ uint32 from;
+ if(!lang_reading || lang_method == NULL || u6_shown_lines(from) < msg_buf.size() || msg_buf.empty())
+   return;
+ U6DrvBlock::Replay live(NULL);
+
+ const InputMethod::Preedit &p = lang_method->preedit();
+ const size_t length = LangText::cells(lang_shown);
+ std::list<MsgLine *>::reverse_iterator line = msg_buf.rbegin();
+ int x = (*line)->length(), y = (int)(msg_buf.size() - 1) - (int)from;
+ for(size_t i = length; i > p.from && p.from < p.to && line != msg_buf.rend(); i--)
+   {
+    while(x == 0)
+      {
+       if(++line == msg_buf.rend())
+         return;
+       x = (*line)->length();
+       y--;
+      }
+    x--;
+    if(i > p.to || y < 0 || y >= scroll_height)
+      continue;
+    const size_t at = LangText::offset(lang_shown, i - 1);
+    screen->fill(font_color, left + 8 * x, area.y + 8 * y, 8, 8);
+    font->drawUtf8(screen, lang_shown.substr(at, LangText::offset(lang_shown, i) - at), left + 8 * x, area.y + 8 * y, bg_color);
+   }
+
+ const uint16 rows = lang_candidate_cells(cells);
+ if(rows == 0)
+   return;
+ const uint16 top = area.y + 8 * lang_window_row(rows);
+ screen->fill(font_color, left, top, 8 * scroll_width, 8 * rows);
+ for(size_t i = 0; i < cells.size(); i++)
+   {
+    const LangCell &c = cells[i];
+    if(c.plain)
+      screen->fill(bg_color, left + 8 * c.x, top + 8 * c.y, 8 * LangText::cells(c.text), 8);
+    font->drawUtf8(screen, c.text, left + 8 * c.x, top + 8 * c.y, c.plain ? font_color : bg_color);
+   }
+}
+
+std::string MsgScroll::lang_window_text()
+{
+ std::vector<LangCell> cells;
+ std::string s;
+ const uint16 rows = lang_candidate_cells(cells);
+ char at[32];
+
+ if(rows == 0)
+   return s;
+ snprintf(at, sizeof(at), "%u+%u", (unsigned)lang_window_row(rows), (unsigned)rows);
+ s = at;
+ for(size_t i = 0; i < cells.size(); i++)
+   {
+    snprintf(at, sizeof(at), " %u,%u%s", (unsigned)cells[i].x, (unsigned)cells[i].y, cells[i].plain ? "*" : ":");
+    s += at + cells[i].text;
+   }
+ return s;
+}
+
+void MsgScroll::lang_set_method(InputMethod *method)
+{
+ lang_read_abort();
+ delete lang_method;
+ lang_method = method;
+ lang_method_made = true;
 }
 
 bool MsgScroll::lang_add(const std::string &text)

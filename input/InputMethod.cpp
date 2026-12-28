@@ -60,7 +60,7 @@ static bool read_settings(const std::string &path, std::map<std::string, std::st
 
 InputMethod *InputMethod::create(Configuration *config, KeyBinder *keybinder)
 {
- std::string dir, path, name;
+ std::string dir, path;
  std::map<std::string, std::string> settings;
 
  if(!LangCatalog::directory(config, dir))
@@ -78,16 +78,22 @@ InputMethod *InputMethod::create(Configuration *config, KeyBinder *keybinder)
     DEBUG(0,LEVEL_ERROR,"%s: no input method \"%s\"\n", path.c_str(), kind.c_str());
     return NULL;
    }
+ method->set_toggle(config, keybinder);
+ return method;
+}
+
+void InputMethod::set_toggle(Configuration *config, KeyBinder *keybinder)
+{
+ std::string name;
+ const SDL_Keysym &k = toggle_key;
 
  config->value("config/input/input_method_toggle", name, DEFAULT_TOGGLE);
- const SDL_Keysym &k = method->toggle_key;
- if(!keybinder->parse_key(name, method->toggle_key)
+ if(!keybinder->parse_key(name, toggle_key)
     || ((k.mod & KMOD_ALT) && ((k.sym >= SDLK_0 && k.sym <= SDLK_9) || (k.sym >= SDLK_KP_1 && k.sym <= SDLK_KP_0)))) // (Alt and digits make a character, 0x39C2C)
    {
     DEBUG(0,LEVEL_ERROR,"input_method_toggle: \"%s\" is no key for it, %s instead\n", name.c_str(), DEFAULT_TOGGLE);
-    keybinder->parse_key(DEFAULT_TOGGLE, method->toggle_key);
+    keybinder->parse_key(DEFAULT_TOGGLE, toggle_key);
    }
- return method;
 }
 
 std::string InputMethod::take_commit()

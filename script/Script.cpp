@@ -38,6 +38,7 @@
 #include "Effect.h"
 #include "EffectManager.h"
 #include "MsgScroll.h"
+#include "TestInput.h" // (test only)
 #include "FontManager.h"
 #include "Player.h"
 #include "U6Actor.h"
@@ -6611,6 +6612,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"prompt")) { MsgScroll *ms=g->get_scroll(); ms->display_string("\n"); ms->display_prompt(); return 0; } // plan 113s S3c-4b (test only)
     else if(!strcmp(op,"prompt-show")) { lua_pushboolean(L,g->get_scroll()->u6_prompt_show()); return 1; } // plan 126 (test only): the prompt a harness without the main loop still owes
     else if(!strcmp(op,"window-text")) { std::string r; for(int y=0; y<10; y++) for(int x=0; x<17; x++) { char h[4]; snprintf(h,sizeof(h),"%02X",g->get_scroll()->u6_cell_char(x,y)&0xFF); r+=h; } lua_pushstring(L,r.c_str()); return 1; } // plan 126 (test only)
+    else if(!strcmp(op,"lang-window")) { lua_pushstring(L,g->get_scroll()->lang_window_text().c_str()); return 1; } // plan 135 d (test only, read-only): the candidates' window
+    else if(!strcmp(op,"lang-test-method")) { InputMethod *m=new TestInput(); m->set_toggle(g->get_config(),g->get_keybinder()); g->get_scroll()->lang_set_method(m); return 0; } // plan 135 d (test only)
     else if(!strcmp(op,"lang-line")) { lua_pushstring(L,g->get_scroll()->lang_state().c_str()); return 1; } // plan 135 (test only, read-only): the talk's line in the translation's language
     else if(!strcmp(op,"scroll-click")) { // plan 135 (test only): the left button let go over the last word of the window that is the text -> found
         MsgScroll *m=g->get_scroll(); const std::string word=luaL_checkstring(L,2);

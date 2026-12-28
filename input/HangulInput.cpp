@@ -59,6 +59,8 @@ bool HangulInput::key(const SDL_Keysym &key)
     return true;
    }
  const char c = typed(key);
+ if(c == 0 && !edits(key.sym))
+   return false; // (nothing to the line either)
  if(c == 0 || c == ' ' || (key.sym >= SDLK_KP_DIVIDE && key.sym <= SDLK_KP_PERIOD)) // (the keypad has no letters)
    {
     flush();

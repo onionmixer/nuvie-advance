@@ -214,6 +214,7 @@ set(SOURCE_FILES
     input/HangulInput.h
     input/InputMethod.cpp
     input/InputMethod.h
+    input/TestInput.h
     input/libhangul/hangul-gettext.h
     input/libhangul/hangul.h
     input/libhangul/hangulctype.c
