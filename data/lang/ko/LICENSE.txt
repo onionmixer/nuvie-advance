@@ -1,5 +1,4 @@
-font8.dat is made from Galmuri7; font16.dat from Neo둥근모 (https://github.com/neodgm/neodgm, version 1.601), and one character that
-font has not (U+5408) from Galmuri14 (https://github.com/quiple/galmuri).
+font8.dat is made from Galmuri7 (https://github.com/quiple/galmuri); font16.dat from Neo둥근모 (https://github.com/neodgm/neodgm, version 1.601).
 
 Copyright (c) 2019–2025 Lee Minseo (quiple@quiple.dev)
 
