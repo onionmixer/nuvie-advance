@@ -168,6 +168,7 @@ public:
     void print(const char *s = NULL, bool formatted = false);
     const std::string &get_input()  { return in_str; }
     const std::string &get_output() { return out_str; }
+    bool print_lang(const std::string &text, const char *english); // plan 134: translated text
     void set_input(std::string s) { in_str = s; }
     void set_output(std::string s) { out_str = s; }
 

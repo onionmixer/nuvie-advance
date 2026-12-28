@@ -73,6 +73,19 @@ namespace LangText
   return r;
  }
 
+ /* the last character shown (0: none) */
+ inline uint32 last(const std::string &s)
+ {
+  uint32 cp, r = 0;
+  for(size_t i = 0; i < s.length();)
+    {
+     i += next(s, i, cp);
+     if(cp != (uint32)MARK_ON && cp != (uint32)MARK_OFF)
+       r = cp;
+    }
+  return r;
+ }
+
  inline size_t cells(const std::string &s)
  {
   size_t n = 0;

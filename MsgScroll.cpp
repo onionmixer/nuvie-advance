@@ -534,16 +534,31 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
 }
 
+/* Not while the panel takes the text (0xB6BE), nor while an altered instruction of the original's text output waits for the letters
+ * it would print (plan 113s S3c-4b): those need the English text. */
+bool MsgScroll::utf8_ready()
+{
+ if(game_type != NUVIE_GAME_U6)
+   return true;
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ return !(!Game::get_game()->is_new_style() && vm && vm->u6_window == 0xB6BE) && !U6ObjListBridge::get()->code_waits(U6ObjListBridge::CodeFate::TEXT);
+}
+
 /* Plan 133: translated text. A keyword (MARK_ON .. MARK_OFF) is a text of its own in the highlight colour, so a line break leaves its colour
- * alone; the marks themselves are not kept. Not while the panel takes the text (0xB6BE). */
-bool MsgScroll::display_utf8(const std::string &text)
+ * alone; the marks themselves are not kept. */
+bool MsgScroll::display_utf8(const std::string &text, const char *english)
 {
  const std::string s = LangText::valid(text);
- ViewManager *vm = Game::get_game()->get_view_manager();
- if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && vm && vm->u6_window == 0xB6BE)
+ if(!utf8_ready())
    return false;
+ if(game_type == NUVIE_GAME_U6 && s.find_first_not_of('\n') != std::string::npos)
+   U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::GLYPH); // (as display_string)
  if(getenv("U6_SCROLL_TRACE")) // (test only)
-   fprintf(stderr, "U6SCROLL-UTF8 %s\n", s.c_str());
+   {
+    if(english)
+      fprintf(stderr, "U6SCROLL %s\n", english);
+    fprintf(stderr, "U6SCROLL-UTF8 %s\n", s.c_str());
+   }
 
  bool on = false;
  for(size_t i = 0; i < s.length();)

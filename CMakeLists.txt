@@ -210,6 +210,8 @@ set(SOURCE_FILES
     fonts/LangFont.cpp
     fonts/LangFont.h
     fonts/LangText.h
+    fonts/LangCatalog.cpp
+    fonts/LangCatalog.h
     fonts/U6Font.cpp
     fonts/U6Font.h
     fonts/WOUFont.cpp

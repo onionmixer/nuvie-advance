@@ -258,7 +258,8 @@ private:
  void display_string(std::string s, uint16 length, uint8 lang_num);
  void display_string(std::string s, bool include_on_map_window=true);
  void display_string(std::string s, uint8 color, bool include_on_map_window);
- bool display_utf8(const std::string &text); // plan 133: translated text; false: not shown (the caller prints the English one)
+ bool utf8_ready(); // plan 134: translated text can be shown now (else the caller prints the English one)
+ bool display_utf8(const std::string &text, const char *english = NULL); // plan 133: translated text (english: what it stands for, for the test log); false: not shown
  void display_fmt_string(const char *format, ...);
  void message(const char *string) { display_string(string); display_prompt(); }
 

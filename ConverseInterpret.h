@@ -146,6 +146,7 @@ protected:
     vector<struct in_val_s> in; // control values (input/instruction)
     uint32 in_start;
     string text; // input text from script
+    sint32 lang_at = -1; // plan 134: where the text to print began in the script (-1: it is no text of the script)
     vector<std::string> rstrings; // string value(s) returned by op
     int u6_svar_rstr = -1; uint8 u6_svar_k = 0; // plan 109 §513 2b C3a-2: this statement's SVAR of $k (k <= 9, U6): its rstring, k
     string ystring; // modified by SETNAME, accessed with "$Y"
@@ -194,6 +195,7 @@ public:
 	uint8 get_input_opcode() const { return input_opcode; }
 
     void step();
+    bool lang_look(uint32 at); // plan 134: a "look" from there is translated
     bool u6_look_begin(uint32 e); // plan 109 §513 2b C3b-2: "look" reruns 0x208F5 from ds:E79D (false: a named stop)
     void u6_note_input() { u6_had_input = true; } // plan 109 §513 2b C3c: an input statement was taken in this talk
 
@@ -221,12 +223,13 @@ protected:
     converse_value pop_val();
     uint8 pop_val_size();
     const std::string &get_text() { return text; }
-    void flush() {in.resize(0); in_start = 0; text.resize(0);}
+    void flush() {in.resize(0); in_start = 0; text.resize(0); lang_at = -1;}
 
     /* operating on input */
     void exec();
     void do_ctrl();
     void do_text();
+    bool lang_text(uint32 at, const string &raw, string &out); // plan 134: the translation of a run of text
     string get_formatted_text(const char *c_str, bool fm_towns = true);
     converse_value pop_arg(stack<converse_typed_value> &vs);
     converse_typed_value pop_typed_arg(stack<converse_typed_value> &vs);
@@ -254,7 +257,7 @@ public:
     std::vector<uint8> u6_view; // plan 109 §513 2b C3a: far [4D50] as modelled - the script, then the mirror's known bytes (to 0x2800)
     converse_value get_db_integer(uint32 loc, uint32 i);
     void set_db_integer(uint32 loc, uint32 i, converse_value val);
-    char *get_db_string(uint32 loc, uint32 i);
+    char *get_db_string(uint32 loc, uint32 i, sint32 *at = NULL); // at (plan 134): where in the script it begins
     converse_value find_db_string(uint32 loc, const char *dstring);
     char *u6_db_string_svar(uint32 loc, uint32 i); // plan 109 §513 2b C3a-2: $ = DATA by 0x20144 / 0x2040B (NULL: a named stop)
     void u6_svar_copy(uint8 dst, uint8 src); // plan 109 §513 2b C3a-2: $ = $ by strcpy 0x3C20E in ds:E7AD..EB94

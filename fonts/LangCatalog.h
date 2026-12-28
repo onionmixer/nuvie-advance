@@ -1,0 +1,52 @@
+#ifndef __LangCatalog_h__
+#define __LangCatalog_h__
+
+/*
+ *  LangCatalog.h
+ *  Nuvie
+ *
+ *  The translated texts of the language chosen in the configuration (plan 134): data/lang/<language>/converse.txt, UTF-8, a line each:
+ *    S <n> TAB <ranges>                      a set of characters, hexadecimal code points A-B,C,.. (n: 0 .. 9)
+ *    V <English> TAB <text>                  a value of the game's strings (a name, a title, the time of day)
+ *    T <script> <offset> <CRC32> TAB <text>  the run of text of a converse script that starts at the offset (hexadecimal, as the CRC of its bytes)
+ *  In a T text $P $N $G $T $Y $Z $0..$9 #0..#9 and '*' are the game's own; \n is a line break, \\ a backslash, \h .. \e a keyword's marks,
+ *  \1{A|B} is A behind a character of the set 1, else B (neither form may hold '|' or '}'). The text of a look (0xF1) is a whole sentence.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ */
+
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+class Configuration;
+
+class LangCatalog
+{
+ struct Text { uint32 crc; std::string text; };
+
+ std::map<std::pair<uint32, uint32>, Text> texts; // (script, offset)
+ std::map<std::string, std::string> values;
+ std::vector<std::pair<uint32, uint32> > sets[10];
+
+ public:
+
+ static bool directory(Configuration *config, std::string &dir); // data/lang/<language>; false: English
+ static LangCatalog *create(Configuration *config);              // NULL: English, or the language has no texts
+
+ const std::string *converse(uint32 script, uint32 at, const std::string &english) const; // NULL: none, or for other bytes
+ const std::string &value(const std::string &english) const;     // as it is when there is none
+ bool in_set(int set, uint32 cp) const;
+
+ protected:
+
+ bool load(const std::string &filename);
+ bool add(const std::string &key, const std::string &text);
+};
+
+#endif /* __LangCatalog_h__ */

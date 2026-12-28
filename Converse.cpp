@@ -605,6 +605,11 @@ void Converse::print(const char *s, bool formatted)
         scroll->display_string(s ? s : get_output(), MSGSCROLL_NO_MAP_DISPLAY);
 }
 
+bool Converse::print_lang(const std::string &text, const char *english)
+{
+    return scroll->display_utf8(text, english);
+}
+
 void Converse::print_prompt()
 {
   scroll->display_converse_prompt();
@@ -872,8 +877,10 @@ bool Converse::override_input()
     else if(gametype == NUVIE_GAME_U6 && strcasecmp(in_str.c_str(), "look") == 0) // [U6 orig] 0x3CD38: either case
     {   // [U6 orig] plan 109 §513 2b C3b-2: 0x21039-0x2106F - "You see " (ds:A8E), then 0x208F5 from E79D (the offset the last talk
         // with EBB4 0 wrote; with EBB4 set an earlier talk's, in this script), then the input statement again (E7A7)
-        print("You see ");
-        if(!conv_i->u6_look_begin(views->u6_e79d_get()))
+        const bool look = conv_i->u6_look_begin(views->u6_e79d_get());
+        if(!look || !conv_i->lang_look(views->u6_e79d_get()))
+            print("You see ");
+        if(!look)
             return(false); // (a named stop: the talk ends)
     }
     else if(in_str == "look")

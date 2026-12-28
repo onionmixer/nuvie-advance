@@ -39,6 +39,8 @@
 #include "U6ObjListBridge.h"
 #include "U6Actor.h"
 #include "ViewManager.h"
+#include "LangCatalog.h"
+#include "LangText.h"
 
 //#define CONVERSE_DEBUG
 
@@ -369,6 +371,7 @@ void ConverseInterpret::step()
         }
         if(is_print(cs->peek()))
         {
+            lang_at = cs->pos();
             add_text(); // collect
             converse->set_output(get_text());
         }
@@ -529,7 +532,74 @@ void ConverseInterpret::exec()
 void ConverseInterpret::do_text()
 {
   string output = get_formatted_text(converse->get_output().c_str());
+  string translated;
+  // plan 134: the English text is resolved once whatever is shown (its '#' sets ds:049D ..)
+  if(lang_at >= 0 && lang_text((uint32)lang_at, converse->get_output(), translated) && converse->print_lang(translated, output.c_str()))
+    return;
   converse->print(output.c_str(), true);
+}
+
+/* Plan 134: the translation of the run of text at `at' of the script (raw: its bytes), its symbols resolved without any effect on the game:
+ * $P and $Z as they are, the other strings through the catalogue's values, #0..#9; \\n, \\\\, \\h .. \\e (marked as a keyword), \\1{A|B} (A behind a
+ * character of the set 1, else B). False: there is none, or it cannot be shown now. */
+bool ConverseInterpret::lang_text(uint32 at, const string &raw, string &out)
+{
+    const LangCatalog *lang = Game::get_game()->get_lang_catalog();
+    const string *t = lang && converse->uses_u6_original_scroll() ? lang->converse(converse->script_num, at, raw) : NULL;
+    if(!t || u6_stop_now || !Game::get_game()->get_scroll()->utf8_ready()) // (u6_stop_now: a string without its end, already told)
+        return false;
+    out.clear();
+    for(size_t i = 0; i < t->length(); i++)
+    {
+        const char c = (*t)[i], n = i + 1 < t->length() ? (*t)[i + 1] : '\0';
+        if(c == '$' && (isdigit((unsigned char)n) || (n && strchr("GNPTYZ", n))))
+        {
+            string v = n == 'G' ? converse->player->get_gender_title() : n == 'N' ? converse->name : n == 'P' ? converse->player->get_name()
+                     : n == 'T' ? converse->clock->get_time_of_day_string() : n == 'Y' ? get_ystr() : converse->get_svar(n == 'Z' ? U6TALK_VAR_INPUT : n - '0');
+            out += n == 'P' || n == 'Z' ? v : lang->value(v);
+            i++;
+        }
+        else if(c == '#' && isdigit((unsigned char)n))
+        {
+            char number[16];
+            snprintf(number, sizeof(number), "%u", (unsigned)converse->get_var(n - '0'));
+            out += number;
+            i++;
+        }
+        else if(c == '\\' && isdigit((unsigned char)n) && i + 2 < t->length() && (*t)[i + 2] == '{')
+        {
+            const size_t bar = t->find('|', i), end = t->find('}', i);
+            if(bar == string::npos || end == string::npos || bar > end)
+                return false;
+            const bool first = lang->in_set(n - '0', LangText::last(out));
+            out += first ? t->substr(i + 3, bar - i - 3) : t->substr(bar + 1, end - bar - 1);
+            i = end;
+        }
+        else if(c == '\\' && n)
+        {
+            out += n == 'n' ? '\n' : n == 'h' ? LangText::MARK_ON : n == 'e' ? LangText::MARK_OFF : n;
+            i++;
+        }
+        else
+            out += c;
+    }
+    return true;
+}
+
+/* Plan 134: is there a translation of the text a "look" begins to print at `at'? It is a whole sentence, "You see " in it. */
+bool ConverseInterpret::lang_look(uint32 at)
+{
+    ConvScript *cs = converse->script;
+    string raw, translated;
+    if(at == 0 || at > cs->get_buf_len() || cs->get_buffer()[at - 1] != U6OP_SLOOK) // (another text of the script: no sentence with "You see ")
+        return false;
+    for(uint32 k = at; k < cs->get_buf_len() && is_print(cs->get_buffer()[k]); k++)
+        raw += (char)cs->get_buffer()[k];
+    if(!lang_text(at, raw, translated))
+        return false;
+    if(getenv("U6_SCROLL_TRACE")) // (test only: the English text)
+        fprintf(stderr, "U6SCROLL You see \n");
+    return true;
 }
 
 /* Print script text, resolving special symbols as they are encountered.
@@ -1061,7 +1131,7 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
         {
             v[0] = pop_arg(i); // db location
             v[1] = pop_arg(i); // index
-            char *dstring = get_db_string(v[0], v[1]);
+            char *dstring = get_db_string(v[0], v[1], &lang_at);
             if(dstring)
             {
                 converse->set_output(dstring); // data may have special symbols
@@ -1220,8 +1290,10 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
                 }
                 if(strcasecmp(e732s.c_str(), "look") == 0) // (0x3CD38: either case)
                 {
-                    converse->print("You see ");
-                    if(!u6_look_begin(vm->u6_e79d_get()))
+                    const bool look = u6_look_begin(vm->u6_e79d_get());
+                    if(!look || !lang_look(vm->u6_e79d_get()))
+                        converse->print("You see ");
+                    if(!look)
                         stop(); // (a refused rerun: the named stop printed by u6_look_begin)
                 }
             }
@@ -1290,8 +1362,13 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
                 Game::get_game()->get_view_manager()->u6_e79d_set((uint16)(in_start + 1)); // the first 0xF1 (EBB4 0 only)
             converse->desc = strdup(get_formatted_text(get_text().c_str()).c_str()); // collected
             // [U6 orig] 0x20D3C-0x20D47: ds:0A8C starts with two line breaks.
-            converse->print(converse->uses_u6_original_scroll() ? "\n\nYou see " : "\nYou see ");
-            converse->print(converse->desc, true);
+            {
+                string translated; // (plan 134: a whole sentence)
+                const bool lang = lang_text(in_start + 1, get_text(), translated);
+                converse->print(!converse->uses_u6_original_scroll() ? "\nYou see " : lang ? "\n\n" : "\n\nYou see ");
+                if(!lang || !converse->print_lang(translated, (string("You see ") + converse->desc).c_str()))
+                    converse->print(converse->desc, true);
+            }
 			if(converse->uses_u6_original_scroll())
 				u6_opening_pending = true;
 			else
@@ -2089,7 +2166,7 @@ ConverseInterpret::get_db(uint32 loc, uint32 i)
 /* Collect data from section at `loc', index `i', as a string.
  * Returns pointer to NEW data, or NULL if only integer data is found.
  */
-char *ConverseInterpret::get_db_string(uint32 loc, uint32 i)
+char *ConverseInterpret::get_db_string(uint32 loc, uint32 i, sint32 *at)
 {
     if(!u6_loc(loc, 0, 1, loc, "string data")) // [U6 orig] plan 109 §513 2b C3a: 0x20144 - the table's base - E7A1, then the scan
         return(NULL);
@@ -2114,6 +2191,8 @@ char *ConverseInterpret::get_db_string(uint32 loc, uint32 i)
 
     if(u6_scan_past(loc + p, "string data"))
         return(NULL);
+    if(at)
+        *at = (sint32)(loc + p);
     d = 0; dbuf_len = 0;
     do
     {

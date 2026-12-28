@@ -46,6 +46,7 @@
 #include "ConverseGump.h"
 #include "ConverseGumpWOU.h"
 #include "FontManager.h"
+#include "LangCatalog.h"
 #include "ViewManager.h"
 #include "PortraitView.h"
 #include "EffectManager.h"
@@ -96,6 +97,7 @@ Game::Game(Configuration *cfg, Screen *scr, GUI *g, nuvie_game_t type, SoundMana
  obj_manager = NULL;
  palette = NULL;
  font_manager = NULL;
+ lang_catalog = NULL;
  scroll = NULL;
  game_map = NULL;
  map_window = NULL;
@@ -192,6 +194,7 @@ Game::~Game()
     if(obj_manager) delete obj_manager;
     if(palette) delete palette;
     if(font_manager) delete font_manager;
+    delete lang_catalog;
     //delete scroll;
     if(game_map) delete game_map;
     if(actor_manager) delete actor_manager;
@@ -282,6 +285,8 @@ bool Game::loadGame(Script *s, bool u6_after_intro)
 
    font_manager = new FontManager(config);
    font_manager->init(game_type);
+   if(game_type == NUVIE_GAME_U6)
+     lang_catalog = LangCatalog::create(config);
 
    if(!is_new_style())
    {

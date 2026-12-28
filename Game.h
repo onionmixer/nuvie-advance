@@ -33,6 +33,7 @@ class Screen;
 class Background;
 class GamePalette;
 class FontManager;
+class LangCatalog;
 class Dither;
 class TileManager;
 class ObjManager;
@@ -82,6 +83,7 @@ class Game
  GamePalette *palette;
  Dither *dither;
  FontManager *font_manager;
+ LangCatalog *lang_catalog; // plan 134: the translated texts of the language in the configuration (none: English)
  TileManager *tile_manager;
  ObjManager *obj_manager;
  ActorManager *actor_manager;
@@ -250,6 +252,7 @@ class Game
  GamePalette *get_palette()        { return(palette); }
  Dither *get_dither()                  { return(dither); } 
  FontManager *get_font_manager()   { return(font_manager); }
+ LangCatalog *get_lang_catalog()   { return(lang_catalog); }
  TileManager *get_tile_manager()   { return(tile_manager); }
  ObjManager *get_obj_manager()     { return(obj_manager); }
  ActorManager *get_actor_manager() { return(actor_manager); }

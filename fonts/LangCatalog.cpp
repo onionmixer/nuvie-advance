@@ -1,0 +1,168 @@
+/*
+ *  LangCatalog.cpp
+ *  Nuvie
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ */
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "nuvieDefs.h"
+
+#include "Configuration.h"
+#include "NuvieIOFile.h"
+#include "U6misc.h"
+
+#include "LangCatalog.h"
+#include "LangText.h"
+
+static uint32 crc32(const std::string &s)
+{
+ uint32 crc = 0xFFFFFFFF;
+ for(size_t i = 0; i < s.length(); i++)
+   {
+    crc ^= (uint8)s[i];
+    for(int k = 0; k < 8; k++)
+      crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320 : 0);
+   }
+ return ~crc;
+}
+
+/* config/<game>/language names the directory (default "en": the game's own texts) */
+bool LangCatalog::directory(Configuration *config, std::string &dir)
+{
+ std::string language, path;
+
+ config->value(config_get_game_key(config) + "/language", language, "en");
+ if(language.empty() || language == "en")
+   return false;
+ if(language.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos)
+   {
+    DEBUG(0,LEVEL_ERROR,"language \"%s\" is not a name\n", language.c_str());
+    return false;
+   }
+
+ config->value("config/datadir", path, "");
+ build_path(path, "lang", dir);
+ path = dir;
+ build_path(path, language, dir);
+ return true;
+}
+
+LangCatalog *LangCatalog::create(Configuration *config)
+{
+ std::string dir, path;
+
+ if(!directory(config, dir))
+   return NULL;
+ build_path(dir, "converse.txt", path);
+
+ LangCatalog *catalog = new LangCatalog();
+ if(catalog->load(path))
+   return catalog;
+ DEBUG(0,LEVEL_ERROR,"no texts for the language: %s\n", path.c_str());
+ delete catalog;
+ return NULL;
+}
+
+bool LangCatalog::load(const std::string &filename)
+{
+ NuvieIOFileRead file;
+
+ if(file.open(filename) == false)
+   return false;
+ const uint32 size = file.get_size();
+ unsigned char *data = file.readAll();
+ if(data == NULL)
+   return false;
+ const std::string all((const char *)data, size);
+ free(data);
+
+ int number = 0;
+ for(size_t i = 0; i < all.length();)
+   {
+    size_t e = all.find('\n', i);
+    if(e == std::string::npos)
+      e = all.length();
+    std::string line = all.substr(i, e - i);
+    i = e + 1;
+    number++;
+    if(!line.empty() && line[line.length() - 1] == '\r')
+      line.erase(line.length() - 1);
+    if(line.empty() || line[0] == '#')
+      continue;
+    const size_t tab = line.find('\t');
+    if(tab == std::string::npos || !add(line.substr(0, tab), line.substr(tab + 1)))
+      DEBUG(0,LEVEL_ERROR,"%s: line %d is no text\n", filename.c_str(), number);
+   }
+ return true;
+}
+
+bool LangCatalog::add(const std::string &key, const std::string &text)
+{
+ unsigned int script, at, crc;
+ char more;
+
+ if(key.compare(0, 2, "V ") == 0)
+   {
+    values[key.substr(2)] = text;
+    return true;
+   }
+ if(sscanf(key.c_str(), "T %u %x %x%c", &script, &at, &crc, &more) == 3)
+   {
+    Text &t = texts[std::make_pair((uint32)script, (uint32)at)];
+    t.crc = crc;
+    t.text = text;
+    return true;
+   }
+ if(sscanf(key.c_str(), "S %u%c", &script, &more) == 1 && script < 10)
+   {
+    for(const char *p = text.c_str(); *p;)
+      {
+       char *end;
+       const uint32 from = strtoul(p, &end, 16);
+       uint32 to = from;
+       if(end == p)
+         return false;
+       if(*end == '-')
+         {
+          p = end + 1;
+          to = strtoul(p, &end, 16);
+          if(end == p)
+            return false;
+         }
+       sets[script].push_back(std::make_pair(from, to));
+       if(*end && *end != ',')
+         return false;
+       p = *end ? end + 1 : end;
+      }
+    return true;
+   }
+ return false;
+}
+
+const std::string *LangCatalog::converse(uint32 script, uint32 at, const std::string &english) const
+{
+ std::map<std::pair<uint32, uint32>, Text>::const_iterator t = texts.find(std::make_pair(script, at));
+ return t != texts.end() && t->second.crc == crc32(english) ? &t->second.text : NULL;
+}
+
+const std::string &LangCatalog::value(const std::string &english) const
+{
+ std::map<std::string, std::string>::const_iterator v = values.find(english);
+ return v != values.end() ? v->second : english;
+}
+
+bool LangCatalog::in_set(int set, uint32 cp) const
+{
+ for(size_t i = 0; i < sets[set].size(); i++)
+   if(cp >= sets[set][i].first && cp <= sets[set][i].second)
+     return true;
+ return false;
+}
