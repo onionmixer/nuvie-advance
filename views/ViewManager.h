@@ -270,6 +270,12 @@ class ViewManager
  void u6_weight_cells(Actor *a, bool labels, U6PanelText &out); // plan 109 §513 W1: 0x1E2B5 / 0x1DF45's weight line in 0xB6BE
  void u6_stats_cells(Actor *a, const char *name, U6PanelText &before, U6PanelText &after); // plan 109 §513 W4: 0x1D4DA's text
  void u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg); // those cells, opaque, on the panel
+ // plan 136 d: the names and words of the panels in the translation's language, over the English - the cells above stay English
+ uint8 lang_ch[12][18];               // the English character of a cell drawn over (0: none), for the model that reads the screen
+ void lang_clear() { memset(lang_ch, 0, sizeof(lang_ch)); }
+ std::string lang_panel_text(const std::string &english, bool name); // (as it is when there is none)
+ bool lang_draw(const std::string &english, bool name, int row, int col, int field, int width, int most); // at most `most' cells; field >= 0: in the middle of `width' cells from there
+ void lang_row(const U6PanelText &t, int r, bool window);
  void u6_refresh_hang(int n, int e70d, int k = -1, bool stack = false, int latent = 0); // (latent 1: a refresh, 2: a grid scroll, 3: a doll slot k left by the cursor)
  bool u6_latent_scroll_hang() { return u6_latent_1df45_hang(false, "scroll"); } // plan 109 §513 R2b-2b3b-1b-3a: a grid scroll (0x1E45A / 0x1E48E) in the latent state
  bool u6_latent_doll_hang(uint8 location, Obj *obj);

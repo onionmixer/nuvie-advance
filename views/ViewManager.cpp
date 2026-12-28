@@ -30,6 +30,9 @@
 #include "GUI.h"
 
 #include "ViewManager.h"
+#include "LangCatalog.h"
+#include "LangEngine.h"
+#include "LangText.h"
 
 #include "Actor.h"
 
@@ -67,6 +70,7 @@
 
 ViewManager::ViewManager(Configuration *cfg)
 {
+ lang_clear();
  config = cfg;
  config->value("config/GameType",game_type);
  current_view = NULL; gui = NULL; font = NULL;
@@ -2338,6 +2342,7 @@ void ViewManager::u6_fill_panel_margin(uint16 x1)
  if(game_type != NUVIE_GAME_U6 || !g->is_orig_style())
    return;
  Screen *s = g->get_screen();
+ lang_clear();
  if(!U6DrvBlock::replay) U6DrvBlock::erase(0xA8, 6, x1, 0x67); // plan 115a (nuvie draws a panel again where the original does not)
  const int x = 0xA8 + g->get_game_x_offset(), y = 6 + g->get_game_y_offset(), w = x1 - 0xA8 + 1, h = 0x67 - 6 + 1;
  s->fill(g->get_palette()->get_bg_color(), x, y, w, h);
@@ -2435,7 +2440,86 @@ void ViewManager::u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 
         s->fill(bg, x, y, 8, 8);
         U6DrvBlock::Replay as_printed(&U6DrvBlock::look(t.look[r][c])); // plan 115a
         font->drawChar(s, t.ch[r][c], x, y, t.cc[r][c]);
+        lang_ch[r][c] = 0;
        }
+ for(int r = row0; r <= row1 && r < 12; r++)
+   lang_row(t, r, false);
+}
+
+std::string ViewManager::lang_panel_text(const std::string &english, bool name)
+{
+ Game *g = Game::get_game();
+ LangCatalog *catalog = game_type == NUVIE_GAME_U6 ? g->get_lang_catalog() : NULL;
+ if(!catalog || english.empty())
+   return english;
+ LangEngine *engine = g->lang_engine();
+ if(!name)
+   return engine ? engine->word(english) : english;
+ if(engine)
+   return engine->name(english);
+ const char *player = party->get_actor_name(0);
+ return (player && english == player) || !catalog->has_value(english) ? english : catalog->value(english);
+}
+
+bool ViewManager::lang_draw(const std::string &english, bool name, int row, int col, int field, int width, int most)
+{
+ Screen *s = Game::get_game()->get_screen();
+ if(!s || !font || row < 0 || row > 11 || col < 0 || U6DrvBlock::on())
+   return false;
+ std::string text = lang_panel_text(english, name);
+ if(text == english)
+   return false;
+ text = LangText::valid(text);
+ text.erase(LangText::offset(text, most));
+ const int n = (int)LangText::cells(text), at = field < 0 ? col : field + (width - n) / 2;
+ const SDL_Rect a = u6_panel_area();
+ const uint8 bg = Game::get_game()->get_palette()->get_bg_color();
+ for(int c = std::min(col, at); c < std::max(col + (int)english.size(), at + n) && c < 18; c++)
+   {
+    const int k = c - col;
+    lang_ch[row][c] = k >= 0 && k < (int)english.size() ? (uint8)english[k] : 0x20;
+    s->fill(bg, a.x + c * 8, a.y + row * 8, 8, 8);
+   }
+ font->drawUtf8(s, text, a.x + at * 8, a.y + row * 8, 0x48);
+ return true;
+}
+
+/* A row of cells just drawn: the name of a panel (rows 0 and 10, in the middle), the way of fighting (row 11), the labels of the status
+ * view and of the weights - each only where the original prints it. window: the cells of the text window 0xB6BE, of which only the way of
+ * fighting is the panel's own. */
+void ViewManager::lang_row(const U6PanelText &t, int r, bool window)
+{
+ int c0 = 0, c1 = 17;
+ while(c0 < 18 && (t.ch[r][c0] == 0 || t.ch[r][c0] == ' ')) c0++;
+ while(c1 > c0 && (t.ch[r][c1] == 0 || t.ch[r][c1] == ' ')) c1--;
+ if(c0 > 17 || !Game::get_game()->get_lang_catalog())
+   return;
+ std::string row;
+ for(int c = c0; c <= c1; c++)
+   {
+    if(t.garg[r][c] || t.cc[r][c] != 0x48)
+      return;
+    row += t.ch[r][c] ? (char)t.ch[r][c] : ' ';
+   }
+ const int len = (int)row.size();
+ if(r == 11)
+   {
+    if(len <= 7 && c0 == (8 - len) / 2 + 10)
+      lang_draw(row, false, r, c0, 10, 8, 7);
+    return;
+   }
+ if(window)
+   return;
+ if((r == 0 || r == 10) && c0 == (0x11 - len) >> 1)
+   lang_draw(row, true, r, c0, 0, 0x11, 0x11);
+ else if(c0 == 10 && (r == 6 || r == 8 || r == 10))
+   lang_draw(row, false, r, c0, -1, 0, 7);
+ else if(c0 == 10 && r >= 2 && r <= 4)
+   lang_draw(row.substr(0, 4), false, r, c0, -1, 0, 4);
+ else if(r == 9)
+   for(int c = 0; c <= 9; c += 9)
+     if(t.ch[r][c + 1] == ':')
+       lang_draw(std::string(1, (char)t.ch[r][c]) + ":", false, r, c, -1, 0, 2);
 }
 
 /* [U6 orig] plan 109 §513 W4: 0x1D4DA (1D4DA.c 18-67) prints the stats panel through 0xB6BE - the name "%s\n" at
@@ -2654,8 +2738,10 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
            Font *use = (t.garg[r][c] && g) ? g : f;
            U6DrvBlock::Replay as_printed(&U6DrvBlock::look(t.look[r][c])); // plan 115a
            use->drawChar(s, t.ch[r][c], x, y, t.cc[r][c]);
+           lang_ch[r][c] = 0;
            drawn = true;
           }
+    lang_row(t, 11, true);
    };
  if(u6_spell_over)
    cells(u6_ptext_under); // (4b-3o3: printed before the page)
@@ -2665,6 +2751,8 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
     if(low_cursor)
       s->blit(px, py, (unsigned char *)low_cursor, 8, 16, 16, 16, true);
     s->fill(bg, a.x, a.y + (0x0E - 0x08), 0x12F - 0xB0 + 1, 0x4F - 0x0E + 1);
+    for(int r = 1; r < 9; r++)
+      memset(lang_ch[r], 0, 16);
     for(int t = 0; t < 2 && tile_manager; t++)
       {
        Tile *tl = tile_manager->get_tile(u6_spell_tiles[t]);
@@ -2679,6 +2767,7 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
            s->fill(bg, x, y, 8, 8);
            U6DrvBlock::Replay as_printed(&U6DrvBlock::look(u6_spell_text.look[r][c])); // plan 115a
            f->drawChar(s, u6_spell_text.ch[r][c], x, y, 0x48);
+           lang_ch[r][c] = 0;
           }
     if(u6_spell_under_1df45 && inventory_view->u6_placed())
       inventory_view->u6_draw_1df45_parts(); // (the later 0x1DF45 over the page, as the original's order)

@@ -165,6 +165,12 @@ std::string LangEngine::word(const std::string &english) const
  return w ? *w : english;
 }
 
+std::string LangEngine::name(const std::string &english) const
+{
+ std::string text;
+ return thing(english, text) ? text : english;
+}
+
 bool LangEngine::thing(const std::string &s, std::string &out) const
 {
  static const char *articles[4] = { "", "a ", "an ", "the " };

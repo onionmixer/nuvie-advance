@@ -56,6 +56,7 @@ class LangEngine
   * covered stays behind it, from the byte `tail' of the English on (its length: all is covered) */
  std::string translate(const std::string &english, const std::vector<size_t> &cuts, unsigned int before, size_t &tail) const;
  std::string word(const std::string &english) const;        // a word of a panel (as it is when there is none)
+ std::string name(const std::string &english) const;        // of a person or creature (as it is when there is none)
 
  private:
 

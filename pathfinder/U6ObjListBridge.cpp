@@ -17449,6 +17449,14 @@ void U6ObjListBridge::panel_take()
     panel_img.resize(U6PartyPanel::W * U6PartyPanel::H);
     for(int y = 0; y < U6PartyPanel::H; y++) for(int x = 0; x < U6PartyPanel::W; x++)
         panel_img[y * U6PartyPanel::W + x] = (short)s->u6_index_at((uint16)(U6PartyPanel::X + x), (uint16)(U6PartyPanel::Y + y));
+    for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++)   // plan 136: a name shown in another language is read as the English one
+        if(const uint8 ch = vm->lang_ch[r][c])
+            for(int i = 0; i < 64; i++)
+            {
+                const int x = 176 + c * 8 + (i & 7) - U6PartyPanel::X, y = 8 + r * 8 + (i >> 3) - U6PartyPanel::Y;
+                if(x < U6PartyPanel::W && y < U6PartyPanel::H && drv_load())
+                    panel_img[y * U6PartyPanel::W + x] = (drv_peek(0x3F40 + 8 * (ch & 0x7F) + (i >> 3)) >> (7 - (i & 7)) & 1) ? 0x48 : Game::get_game()->get_palette()->get_bg_color();
+            }
     panel_view = v; panel_img_gen = model_generation; panel_dirty = false;
 }
 

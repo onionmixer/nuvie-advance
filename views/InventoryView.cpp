@@ -460,9 +460,14 @@ void InventoryView::display_name()
    { // [U6 orig] plan 109 §513 N12 (N2): 0x1E2B5's "%s\n" at column (0x11 - len) >> 1 of 0xB6BE (1E2B5.c 17-19) - 4 px left of the pixel centre for an even length
     int ncol = (int)(((0x11 - (unsigned)strlen(name)) & 0xFFFF) >> 1);
     if(ncol > 17) ncol = 17;
+    if(Game::get_game()->get_view_manager()->lang_draw(name, true, 0, ncol, 0, 0x11, 0x11)) // plan 136
+      return;
     font->drawString(screen, name, area.x + ncol * 8, area.y + y_off);
     return;
    }
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() // plan 136
+    && Game::get_game()->get_view_manager()->lang_draw(name, true, 0, (0x11 - (int)std::min(strlen(name), (size_t)0x11)) / 2, 0, 0x11, 0x11))
+  return;
  font->drawString(screen, name, area.x + ((136) - strlen(name) * 8) / 2, area.y + y_off);
 
  return;
@@ -625,7 +630,8 @@ void InventoryView::display_combat_mode()
 		uint16 mode_x = area.x+5*16;
 		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) // plan 115a: 0x1D40C puts the cursor there and prints the letters only
 			for( ; *mode == ' '; mode++) mode_x += 8;
-		font->drawString(screen, mode, mode_x, area.y+88);
+		if(Game::get_game()->is_new_style() || !Game::get_game()->get_view_manager()->lang_draw(mode, false, 11, (mode_x - area.x) / 8, 10, 8, 7)) // plan 136
+			font->drawString(screen, mode, mode_x, area.y+88);
 	  }
 	else
 	  {                                                     // plan 112s: a mode read through an altered pointer

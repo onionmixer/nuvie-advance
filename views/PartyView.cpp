@@ -408,7 +408,9 @@ void PartyView::Display(bool full_redraw)
       if(MD)
         y_offset = -3;
       // FIXME: Martian Dreams text is somewhat center aligned
-      font->drawString(screen, actor_name, area.x + x_offset + 24, area.y + y_offset + (i-row_offset) * rowH + 8);
+      if(!U6 || Game::get_game()->is_new_style()
+         || !Game::get_game()->get_view_manager()->lang_draw(actor_name, true, (i-row_offset) * 2 + 3, 3, -1, 0, 11)) // plan 136 (0x1D25C's cells)
+        font->drawString(screen, actor_name, area.x + x_offset + 24, area.y + y_offset + (i-row_offset) * rowH + 8);
       sprintf(hp_string,"%3d",actor->get_hp());
       hp_text_color = actor->get_hp_text_color();
       if(SE)

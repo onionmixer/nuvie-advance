@@ -527,6 +527,8 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
  if(f == NULL)
    f = font;
+ if(prompt_text)
+   lang_prompt_name(s);
  if(lang_engine_text(s, f, color, zero_width_at)) // plan 136
    return;
 
@@ -686,11 +688,24 @@ bool MsgScroll::lang_take_back()
  return true;
 }
 
+/* The name in front of the prompt, printed in the translation's language and taken off the prompt */
+void MsgScroll::lang_prompt_name(std::string &s)
+{
+ const size_t end = s.find(":\n>");
+ if(game_type != NUVIE_GAME_U6 || end == std::string::npos || Game::get_game()->is_new_style() || U6DrvBlock::on() || !utf8_ready())
+   return;
+ const std::string english = s.substr(0, end), name = Game::get_game()->get_view_manager()->lang_panel_text(english, true);
+ if(name == english || name.find_first_of("\t<>*@`") != std::string::npos)
+   return;
+ utf8_draw(name);
+ s.erase(0, end);
+}
+
 /* Plan 136: a piece of the engine's own texts, translated. False: shown as ever (English, or a text of another kind). */
 bool MsgScroll::lang_engine_text(const std::string &s, Font *f, uint8 color, bool zero_width_at)
 {
  Game *game = Game::get_game();
- LangEngine *engine = game->get_lang_catalog() ? game->get_lang_catalog()->engine() : NULL;
+ LangEngine *engine = game->lang_engine();
 
  if(engine == NULL)
    return false;
@@ -700,10 +715,6 @@ bool MsgScroll::lang_engine_text(const std::string &s, Font *f, uint8 color, boo
     lang_text_end();
     return false;
    }
- if(engine->needs_names())
-   game->get_tile_manager()->u6_name_tiles(engine);
- if(game->get_player() && game->get_player()->get_actor()) // (none: no character yet)
-   engine->set_player(game->get_player()->get_name());
 
  LangSentence &l = lang_text;
  const bool goes_on = l.open && (l.queued ? holding_buffer.size() > l.held : holding_buffer.empty()) && lang_window_state() == l.to;

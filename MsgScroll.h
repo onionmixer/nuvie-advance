@@ -199,6 +199,7 @@ protected:
  bool lang_take_back();
  void lang_text_end();
  void utf8_draw(const std::string &s);
+ void lang_prompt_name(std::string &s);
  void unecho_char();
 
  uint16 cursor_wait;

@@ -45,6 +45,8 @@
 #include "U6Shape.h"
 #include "MapWindow.h"
 #include "GUI.h"
+#include "ViewManager.h"
+#include "LangText.h"
 
 using std::string;
 
@@ -494,6 +496,18 @@ void CommandBar::Display(bool full_redraw)
 void CommandBar::display_information()
 {
     string infostring(game->get_clock()->get_date_string());
+    if(game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && !U6DrvBlock::on())
+    { // plan 136: "Wind:" and the direction in the language of the configuration, each in its own cells
+        ViewManager *vm = game->get_view_manager();
+        std::string label = LangText::valid(vm->lang_panel_text("Wind:", false)), dir = LangText::valid(vm->lang_panel_text(wind, false));
+        if(label != "Wind:" || dir != wind)
+        {
+            label.erase(LangText::offset(label, 5));
+            dir.erase(LangText::offset(dir, 2));
+            font->drawUtf8(screen, infostring + " " + label + dir, area.x + 8, area.y, font_color);
+            return;
+        }
+    }
     infostring += " Wind:";
     infostring += wind;
     if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style() && wind.length() == 1)

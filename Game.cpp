@@ -47,6 +47,7 @@
 #include "ConverseGumpWOU.h"
 #include "FontManager.h"
 #include "LangCatalog.h"
+#include "LangEngine.h"
 #include "ViewManager.h"
 #include "PortraitView.h"
 #include "EffectManager.h"
@@ -223,6 +224,18 @@ Game::~Game()
 /* [U6 orig] plan 112w, main 0x11F06-0x11F5A: a savegame with no character (ds:2CCB 0). The screen has its frame and the
  * command icons only (0x11E93-0x11ED1); the message, a key or a button (0x17099), then ultima6.exe runs again. Returns
  * true for that, false when the window is closed */
+LangEngine *Game::lang_engine()
+{
+ LangEngine *engine = lang_catalog ? lang_catalog->engine() : NULL;
+ if(engine == NULL)
+   return NULL;
+ if(engine->needs_names())
+   tile_manager->u6_name_tiles(engine);
+ const char *player_name = party ? party->get_actor_name(0) : NULL; // (Player::get_name is whom the player moves)
+ engine->set_player(player_name ? player_name : "");
+ return engine;
+}
+
 bool Game::u6_no_character()
 {
 	SDL_Event e;

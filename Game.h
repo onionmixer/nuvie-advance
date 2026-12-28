@@ -34,6 +34,7 @@ class Background;
 class GamePalette;
 class FontManager;
 class LangCatalog;
+class LangEngine;
 class Dither;
 class TileManager;
 class ObjManager;
@@ -253,6 +254,7 @@ class Game
  Dither *get_dither()                  { return(dither); } 
  FontManager *get_font_manager()   { return(font_manager); }
  LangCatalog *get_lang_catalog()   { return(lang_catalog); }
+ LangEngine *lang_engine(); // plan 136: the engine's texts in that language, with the names they need (NULL: none)
  TileManager *get_tile_manager()   { return(tile_manager); }
  ObjManager *get_obj_manager()     { return(obj_manager); }
  ActorManager *get_actor_manager() { return(actor_manager); }
