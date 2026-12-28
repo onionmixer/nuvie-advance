@@ -2461,13 +2461,21 @@ std::string ViewManager::lang_panel_text(const std::string &english, bool name)
  return (player && english == player) || !catalog->has_value(english) ? english : catalog->value(english);
 }
 
+std::string ViewManager::lang_spell(const std::string &english)
+{
+ LangEngine *engine = game_type == NUVIE_GAME_U6 && !U6DrvBlock::on() ? Game::get_game()->lang_engine() : NULL;
+ return engine ? engine->spell(english) : english;
+}
+
 bool ViewManager::lang_draw(const std::string &english, bool name, int row, int col, int field, int width, int most)
 {
+ return lang_draw_text(english, lang_panel_text(english, name), row, col, field, width, most);
+}
+
+bool ViewManager::lang_draw_text(const std::string &english, std::string text, int row, int col, int field, int width, int most)
+{
  Screen *s = Game::get_game()->get_screen();
- if(!s || !font || row < 0 || row > 11 || col < 0 || U6DrvBlock::on())
-   return false;
- std::string text = lang_panel_text(english, name);
- if(text == english)
+ if(!s || !font || row < 0 || row > 11 || col < 0 || U6DrvBlock::on() || text == english)
    return false;
  text = LangText::valid(text);
  text.erase(LangText::offset(text, most));
@@ -2651,6 +2659,7 @@ void ViewManager::u6_spell_page_over(SpellView *sv, Actor *who)
     const std::string name = sp ? U6ObjListBridge::get()->spell_text(q, sp->name) : "";
     for(int i = 0; name[i] && 1 + i < 18; i++)
       u6_spell_text.ch[k + 1][1 + i] = (uint8)name[i];
+    u6_spell_named[k + 1] = sp && name == sp->name;
     char num[12];
     snprintf(num, sizeof(num), "%d", (int)sv->u6_shown_count(q, who));
     for(int i = 0; num[i] && 0xE + i < 18; i++)
@@ -2717,6 +2726,8 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
  // [U6 orig] plan 109 §513 4b-3o2: the cells 0x16125(0) redrew after the page (ds:054B / 0559, 0x110 / 0x10, 0xB0 + 16 * 0499 / 0x58) - as the
  // panel just drawn under the page shows them, put back over it
  std::vector<std::pair<SDL_Rect, std::vector<unsigned char> > > over;
+ uint8 panel_ch[12][18];
+ memcpy(panel_ch, lang_ch, sizeof(panel_ch));
  for(int i = 0; u6_spell_over && i <= 26; i++)
    {
     if(!(u6_spell_cells & (1u << i)))
@@ -2769,10 +2780,38 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
            f->drawChar(s, u6_spell_text.ch[r][c], x, y, 0x48);
            lang_ch[r][c] = 0;
           }
+    for(int r = 1; r < 12; r++) // plan 137: the names (columns 1..), the circle, "level"
+      {
+       const int c0 = r < 9 ? 1 : r == 10 ? 0xB : 10, c1 = r < 9 ? 0xE : 18;
+       std::string cells;
+       for(int c = c0; c < c1 && u6_spell_text.ch[r][c]; c++)
+         cells += (char)u6_spell_text.ch[r][c];
+       if(!cells.empty() && (r > 8 || u6_spell_named[r]))
+         lang_draw_text(cells, r < 9 ? lang_spell(cells) : lang_panel_text(cells, false), r, c0, -1, 0, r < 9 ? 12 : 18 - c0);
+      }
     if(u6_spell_under_1df45 && inventory_view->u6_placed())
-      inventory_view->u6_draw_1df45_parts(); // (the later 0x1DF45 over the page, as the original's order)
+      {
+       for(int r = 1; r < 9; r++) // (plan 137: the names' cells it draws over: the grid, the arrows, the doll's squares)
+         memset(&lang_ch[r][9], 0, 9);
+       lang_ch[3][8] = lang_ch[8][8] = 0;
+       for(int i = 0; i < 21; i++)
+         {
+          int x, y;
+          u6_cursor_square(i, x, y);
+          for(int k = 0; k < 4 && i % 7 < 3 && i != 8; k++) // (8: the figure itself, not drawn again)
+            lang_ch[(y - 8) / 8 + k / 2][(x - 0xB0) / 8 + k % 2] = 0;
+         }
+       inventory_view->u6_draw_1df45_parts(); // (the later 0x1DF45 over the page, as the original's order)
+      }
     for(size_t i = 0; i < over.size(); i++) // (also after 0x1DF45's parts: the copied cells are the panel's after it)
-      s->restore_area(&over[i].second[0], &over[i].first, NULL, NULL, false);
+      {
+       s->restore_area(&over[i].second[0], &over[i].first, NULL, NULL, false);
+       const int r0 = (over[i].first.y - a.y) / 8, c0 = (over[i].first.x - a.x) / 8;
+       for(int r = r0; r < r0 + 2; r++)
+         for(int c = c0; c < c0 + 2; c++)
+           if(r >= 0 && r < 12 && c >= 0 && c < 18)
+             lang_ch[r][c] = panel_ch[r][c];
+      }
     drawn = true;
    }
  cells(u6_ptext); // (4b-3o3: printed after the page)

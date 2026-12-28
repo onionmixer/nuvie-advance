@@ -9,6 +9,7 @@
  *
  */
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
@@ -18,6 +19,8 @@
 #include "LangCatalog.h"
 #include "LangEngine.h"
 #include "LangText.h"
+
+extern const char *syllable[26]; // Magic.cpp: "An " ..
 
 static const std::string *find(const std::map<std::string, std::string> &m, const std::string &key)
 {
@@ -51,6 +54,23 @@ static bool number(const std::string &s)
  return false;
 }
 
+/* one or more of the 26 words a spell is made of, a blank between them */
+static bool words_of_power(const std::string &s)
+{
+ for(size_t i = 0; i <= s.length();)
+   {
+    const size_t e = std::min(s.find(' ', i), s.length());
+    const std::string word = s.substr(i, e - i) + " ";
+    int k = 0;
+    while(k < 26 && word != syllable[k])
+      k++;
+    if(k == 26)
+      return false;
+    i = e + 1;
+   }
+ return true;
+}
+
 bool LangEngine::add(const std::string &key, const std::string &text)
 {
  if(key.length() < 3 || text.empty())
@@ -74,6 +94,8 @@ bool LangEngine::add(const std::string &key, const std::string &text)
     case 'W' : words[english] = text;
                return true;
     case 'M' : menus[english] = text;
+               return true;
+    case 'C' : spells[english] = text;
                return true;
     case 'X' : if(english == "count")
                  count_text = text;
@@ -110,7 +132,7 @@ bool LangEngine::add(const std::string &key, const std::string &text)
    {
     Part part;
     part.slot = 0;
-    if(english[i] == '{' && i + 2 < english.length() && english[i + 2] == '}' && strchr("oands", english[i + 1]))
+    if(english[i] == '{' && i + 2 < english.length() && english[i + 2] == '}' && strchr("oandspi", english[i + 1]))
       {
        if(!row.parts.empty() && row.parts.back().slot) // (where one ends and the next begins is not to be known)
          return false;
@@ -171,6 +193,12 @@ std::string LangEngine::menu(const std::string &english) const
 {
  const std::string *m = find(menus, english);
  return m ? *m : english;
+}
+
+std::string LangEngine::spell(const std::string &english) const
+{
+ const std::string *s = find(spells, english);
+ return s ? *s : english;
 }
 
 std::string LangEngine::name(const std::string &english) const
@@ -242,9 +270,19 @@ bool LangEngine::value(char slot, const std::string &s, std::string &out) const
       out = *d;
     return d != NULL;
    }
+ if(slot == 'p')
+   {
+    out = spell(s);
+    return spells.count(s) != 0;
+   }
+ if(slot == 'i')
+   {
+    out = s;
+    return words_of_power(s);
+   }
  if(slot == 's')
    {
-    out = word(s);
+    out = words.count(s) ? word(s) : spell(s); // (a charge of ..)
     return s.find('\n') == std::string::npos;
    }
 
@@ -373,7 +411,10 @@ std::string LangEngine::translate(const std::string &english, const std::vector<
           s.values = f->second;
           if(!space)
             {
-             if(e < length && english[e] != '\n' && (rows[r].whole || (english[e] != ' ' && !cut[e])))
+             size_t end = e; // (a sentence may have blanks behind it: "Ingredients: \n")
+             while(end < length && english[end] == ' ')
+               end++;
+             if(e < length && (end == length || english[end] != '\n') && (rows[r].whole || (english[e] != ' ' && !cut[e])))
                continue;
              s.pieces++;
              s.letters += rows[r].letters;

@@ -34,6 +34,8 @@
 #include "SpellView.h"
 #include "Party.h"
 #include "Font.h"
+#include "LangText.h"
+#include "U6DrvBlock.h"
 #include "Actor.h"
 #include "Event.h"
 #include "MapWindow.h"
@@ -575,17 +577,32 @@ GUI_status SpellView::move_down()
 	return GUI_YUM;
 }
 
+/* plan 137: in the language of the configuration (false: English) */
+static bool lang_text(Screen *screen, Font *font, const std::string &english, const std::string &text, uint16 x, uint16 y)
+{
+ if(text == english)
+   return false;
+ font->drawUtf8(screen, LangText::valid(text), x, y, 0x48);
+ return true;
+}
+
+void SpellView::draw_label(const char *english, uint16 x, uint16 y)
+{
+ if(U6DrvBlock::on() || !lang_text(screen, font, english, Game::get_game()->get_view_manager()->lang_panel_text(english, false), x, y))
+   font->drawString(screen, english, x, y);
+}
+
 void SpellView::display_level_text()
 {
  if(u6_classic()) // [U6 orig] plan 109i-42 §187: the drawn page's circle (0x21AB9: table 0xDC4; none: the empty ds:0)
    {
     if(u6_page_circle >= 0)
-      font->drawString(screen, circle_num_tbl[u6_page_circle], area.x + 96 + 8, area.y+NEWMAGIC_BMP_H);
-    font->drawString(screen, "level", area.x + 96, area.y+NEWMAGIC_BMP_H+8);
+      draw_label(circle_num_tbl[u6_page_circle], area.x + 96 + 8, area.y+NEWMAGIC_BMP_H);
+    draw_label("level", area.x + 96, area.y+NEWMAGIC_BMP_H+8);
     return;
    }
- font->drawString(screen, circle_num_tbl[level-1], area.x + 96 + 8, area.y+NEWMAGIC_BMP_H);
- font->drawString(screen, "level", area.x + 96, area.y+NEWMAGIC_BMP_H+8);
+ draw_label(circle_num_tbl[level-1], area.x + 96 + 8, area.y+NEWMAGIC_BMP_H);
+ draw_label("level", area.x + 96, area.y+NEWMAGIC_BMP_H+8);
  return;
 }
 
@@ -627,7 +644,9 @@ void SpellView::display_spell_text(Spell *spell, uint16 line_num, uint8 selected
 	char num_str[4];
 	line_num++;
 
-	font->drawString(screen, U6ObjListBridge::get()->spell_text(spell->num, spell->name).c_str(), area.x + 16, area.y+(line_num * 8));
+	const std::string name = U6ObjListBridge::get()->spell_text(spell->num, spell->name);
+	if(name != spell->name || !lang_text(screen, font, name, Game::get_game()->get_view_manager()->lang_spell(name), area.x + 16, area.y+(line_num * 8)))
+		font->drawString(screen, name.c_str(), area.x + 16, area.y+(line_num * 8));
 	snprintf(num_str, 3, "%d", (int)(sint16)get_available_spell_count(spell));
 	font->drawString(screen, num_str, area.x + NEWMAGIC_BMP_W-24, area.y+(line_num * 8));
 

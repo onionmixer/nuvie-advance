@@ -11,8 +11,9 @@
  *    W <English> TAB <text>   another word        N <tile> TAB <text>[|<unit>]   the look.lzd name of a tile, and what it is counted by
  *    M <English> TAB <text>   a text of nuvie's own menus and notices, the whole of it
  *    X count TAB <text>       a number of things: {o} {n} and {u}, the unit; X unit: the unit of a name without one; X list: between things
+ *    C <English> TAB <text>   a spell's name (plan 137, in spell.txt)
  *  English may hold the slots {o} (a thing, with its article or number, or a list of them) {a} (a person or creature) {n} (a number)
- *  {d} (a direction) {s} (another text), and \n; a text has the same slots in any order, and \n \h \e \1{A|B} as in converse.txt.
+ *  {d} (a direction) {s} (another text) {p} (a spell) {i} (words of power, as they are), and \n; a text has the same slots in any order, and \n \h \e \1{A|B} as in converse.txt.
  *  The blanks and line breaks around a text are not part of it: they stay. tools/lang/engine_texts.py makes the file and matches the same way.
  *
  * This program is free software; you can redistribute it and/or
@@ -38,7 +39,7 @@ class LangEngine
 
  const LangCatalog &lang;
  std::vector<Row> rows;
- std::map<std::string, std::string> directions, things, words, menus;
+ std::map<std::string, std::string> directions, things, words, menus, spells;
  std::map<unsigned int, Name> tiles;                      // as read
  std::map<std::string, Name> names;                       // by the English name, both forms
  std::string count_text, unit, list;
@@ -58,6 +59,7 @@ class LangEngine
  std::string translate(const std::string &english, const std::vector<size_t> &cuts, unsigned int before, size_t &tail) const;
  std::string word(const std::string &english) const;        // a word of a panel (as it is when there is none)
  std::string menu(const std::string &english) const;        // of nuvie's menus (as it is when there is none)
+ std::string spell(const std::string &english) const;       // a spell's name (as it is when there is none)
  std::string name(const std::string &english) const;        // of a person or creature (as it is when there is none)
 
  private:

@@ -184,6 +184,7 @@ public:
  sint8 get_selected_index();
 
  void display_level_text();
+ void draw_label(const char *english, uint16 x, uint16 y); // plan 137
  void display_spell_list_text();
  void display_spell_text(Spell *spell, uint16 line_num, uint8 selected_spell);
  void show_spell_description();

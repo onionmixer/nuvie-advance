@@ -5932,8 +5932,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,g->get_view_manager()->get_current_view()==(View *)iv); lua_pushinteger(L,w->get_container() ? (int)w->get_container()->obj_n : -1); return 5; }
     else if(!strcmp(op,"spell-over")) { // plan 109 §513 W6-1a-2b-4c (test only, read-only): the page drawn over a switched panel - the flag, its 12 rows ('.' empty, '>' 0x1A)
         ViewManager *vm=g->get_view_manager(); std::string rows;
+        if(lua_toboolean(L,2)) { vm->u6_spell_page_over(vm->get_spell_view()); vm->u6_spell_cells=(uint32)luaL_optinteger(L,3,0); vm->u6_spell_under_1df45=lua_toboolean(L,4); } // (plan 137: draw it now, these squares put back, 0x1DF45 over it)
+        std::string english; for(int r=0;r<12;r++) for(int c=0;c<18;c++) { char b[3]; snprintf(b,sizeof(b),"%02x",vm->lang_ch[r][c]); english+=b; }
         for(int r=0;r<12;r++) { if(r) rows+="|"; for(int c=0;c<18;c++) { uint8 ch=vm->u6_spell_text.ch[r][c]; rows+=(ch==0?'.':(ch==0x1A?'>':(ch==' '?'_':(char)ch))); } }
-        lua_pushboolean(L,vm->u6_spell_over); lua_pushstring(L,rows.c_str()); return 2; }
+        lua_pushboolean(L,vm->u6_spell_over); lua_pushstring(L,rows.c_str()); lua_pushstring(L,english.c_str()); return 3; }
     else if(!strcmp(op,"inv-placed")) { lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->u6_placed()); return 1; } // (W6-1a-2b-4a, test only, read-only)
     else if(!strcmp(op,"spell-overdraw")) { lua_pushinteger(L,g->get_view_manager()->get_spell_view()->u6_overdraw); return 1; } // plan 109 §513 W6-1a-2b-4a (test only, read-only): 0 / 1 whole / 2 residue
     else if(!strcmp(op,"actor-cursor")) { ActorView *av=g->get_view_manager()->get_actor_view(); lua_pushboolean(L,av->get_show_cursor()); lua_pushinteger(L,av->u6_cursor_button()); return 2; } // plan 109 §513 W6-1a-2b-3b-2 (test only, read-only): the stats cursor shown, its button

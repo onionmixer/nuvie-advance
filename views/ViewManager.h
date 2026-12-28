@@ -210,6 +210,7 @@ class ViewManager
  // [U6 orig] plan 109 §513 W6-1a-2b-4c: 0x21833 over a switched panel (the Cast list hidden) - its clearing (x 0xB0..0x12F,
  // y 0x0E..0x4F), the page's text (B6BE cells) and the two arrow tiles, drawn after u6_ptext's cells; off at a panel redraw
  U6PanelText u6_spell_text;
+ bool u6_spell_named[12] = { false };  // plan 137: the row holds a spell's own name (not one altered in memory)
  bool u6_spell_over = false;
  int u6_panel_x = 176, u6_panel_y = 8; SDL_Rect u6_panel_area(); // plan 113q
  bool u6_spell_under_1df45 = false; // (a 0x1DF45 came after the page: its parts go over the page again)
@@ -274,7 +275,9 @@ class ViewManager
  uint8 lang_ch[12][18];               // the English character of a cell drawn over (0: none), for the model that reads the screen
  void lang_clear() { memset(lang_ch, 0, sizeof(lang_ch)); }
  std::string lang_panel_text(const std::string &english, bool name); // (as it is when there is none)
+ std::string lang_spell(const std::string &english); // plan 137: a spell's name (as it is when there is none)
  bool lang_draw(const std::string &english, bool name, int row, int col, int field, int width, int most); // at most `most' cells; field >= 0: in the middle of `width' cells from there
+ bool lang_draw_text(const std::string &english, std::string text, int row, int col, int field, int width, int most);
  void lang_row(const U6PanelText &t, int r, bool window);
  void u6_refresh_hang(int n, int e70d, int k = -1, bool stack = false, int latent = 0); // (latent 1: a refresh, 2: a grid scroll, 3: a doll slot k left by the cursor)
  bool u6_latent_scroll_hang() { return u6_latent_1df45_hang(false, "scroll"); } // plan 109 §513 R2b-2b3b-1b-3a: a grid scroll (0x1E45A / 0x1E48E) in the latent state
