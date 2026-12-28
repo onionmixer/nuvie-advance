@@ -142,11 +142,7 @@ void FontManager::initLangFont()
    }
 
  // plan 138: font16.dat, the same characters 16 x 16, for a window at least twice as large
- bool large = true;
- config->value("config/video/large_letters", large, true);
- build_path(dir, "font16.dat", path);
- if(large && file_exists(path.c_str()))
-    Game::get_game()->get_screen()->use_large_letters(path);
+ Game::get_game()->get_screen()->use_large_letters(dir);
 }
 
 bool FontManager::initWOU(std::string filename)

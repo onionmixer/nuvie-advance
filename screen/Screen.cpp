@@ -1490,11 +1490,15 @@ uint16 Screen::get_bpp()
 
 /* Plan 138: 16 x 16 letters over the 8 x 8 ones the screen has (LangLetters.h). Only where the window is at least twice as large and
  * SDL enlarges the screen point by point: the other scalers mix a letter's strokes into the pixels around it. */
-bool Screen::use_large_letters(const std::string &filename)
+void Screen::use_large_letters(const std::string &dir)
 {
 #if SDL_VERSION_ATLEAST(2, 0, 0)
- if(large_letters || scaler || window_scale_w < 2 || window_scale_h < 2 || (surface->bits_per_pixel != 16 && surface->bits_per_pixel != 32))
-   return false;
+ bool wanted = true;
+ std::string filename;
+ config->value("config/video/large_letters", wanted, true);
+ build_path(dir, "font16.dat", filename);
+ if(large_letters || !wanted || !file_exists(filename.c_str()) || scaler || window_scale_w < 2 || window_scale_h < 2 || (surface->bits_per_pixel != 16 && surface->bits_per_pixel != 32))
+   return;
 
  large_font = new LangFont();
  if(large_font->load(filename, 16))
@@ -1503,14 +1507,11 @@ bool Screen::use_large_letters(const std::string &filename)
    {
     delete large_font;
     large_font = NULL;
-    return false;
+    return;
    }
  SDL_SetTextureBlendMode(sdlLetters, SDL_BLENDMODE_BLEND);
  letters_picture.resize((size_t)width * height * 4);
  large_letters = new LangLetters();
- return true;
-#else
- return false;
 #endif
 }
 
@@ -1520,17 +1521,38 @@ static LangLetters::Pixels letter_pixels(const RenderSurface *surface)
  return p;
 }
 
-void Screen::lang_letter_before(uint16 x, uint16 y)
+const uint8 *Screen::large_letter(uint32 cp) const
 {
- if(large_letters)
-   large_letters->before(letter_pixels(surface), x, y);
+ return large_font ? large_font->glyph(cp) : NULL;
 }
 
-void Screen::lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y, bool edged)
+void Screen::keep_pixels(std::vector<uint8> &out) const
+{
+ out.assign(surface->pixels, surface->pixels + (size_t)surface->pitch * surface->h);
+}
+
+void Screen::put_back_pixels(const std::vector<uint8> &pixels)
+{
+ if(pixels.size() == (size_t)surface->pitch * surface->h)
+   memcpy(surface->pixels, &pixels[0], pixels.size());
+}
+
+bool Screen::lang_letter_pixels(uint16 x, uint16 y, uint32 *out)
+{
+ return LangLetters::read(letter_pixels(surface), x, y, out);
+}
+
+void Screen::lang_letter_before(uint16 x, uint16 y, const uint32 *known)
+{
+ if(large_letters)
+   large_letters->before(letter_pixels(surface), x, y, known);
+}
+
+void Screen::lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y, bool edged, bool strict)
 {
  const uint8 *large = large_letters ? large_font->glyph(cp) : NULL;
  if(large)
-   large_letters->after(letter_pixels(surface), cp, small, large, x, y, edged);
+   large_letters->after(letter_pixels(surface), cp, small, large, x, y, edged, strict);
 }
 
 void Screen::note_pointer(const SDL_Rect *area, const unsigned char *shape, const unsigned char *under)

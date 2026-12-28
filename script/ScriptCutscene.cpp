@@ -21,6 +21,7 @@
  *
  */
 #include <math.h>
+#include <map>
 #include <vector>
 #include "nuvieDefs.h"
 #include "U6misc.h"
@@ -1335,7 +1336,10 @@ static int nscript_canvas_snapshot(lua_State *L)
 	if(lua_toboolean(L, 1))
 		cutScene->get_shown_frame(shp->get_data());
 	else
+	{
 		cutScene->compose_indices(shp->get_data());
+		cutScene->lang_snapshot(shp);
+	}
 
 	CSImage *image = new CSImage(shp);
 	nscript_new_image_var(L, image);
@@ -1881,6 +1885,8 @@ ScriptCutscene::ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm) : G
 			lang_font = NULL;
 			lang = NULL;
 		}
+		else
+			screen->use_large_letters(dir); // plan 138
 	}
 	//FIXME load other fonts for MD / SE if needed here.
 	if(game_type == NUVIE_GAME_SE)
@@ -1970,7 +1976,7 @@ int ScriptCutscene::lang_width(const std::string &text) const
 }
 
 /* a character of the language onto a picture ('?' when the font has none); nothing outside it */
-void ScriptCutscene::draw_lang_char(CSImage *image, uint32 cp, int x, int y, uint8 color)
+void ScriptCutscene::draw_lang_char(CSImage *image, uint32 cp, int x, int y, uint8 color, bool note)
 {
 	uint16 img_w, img_h;
 	image->shp->get_size(&img_w, &img_h);
@@ -1983,10 +1989,94 @@ void ScriptCutscene::draw_lang_char(CSImage *image, uint32 cp, int x, int y, uin
 		return;
 	}
 	unsigned char *data = image->shp->get_data();
+	const uint8 *large = note ? screen->large_letter(cp) : NULL;
+	const LangLetters::Pixels px = { data, img_w, 1, img_w, img_h };
+	if(large)
+		lang_letters.before(px, x, y);
 	for(int j = 0; j < 8; j++)
 		for(int i = 0; i < 8; i++)
 			if((rows[j] >> (7 - i) & 1) && x + i >= 0 && x + i < img_w && y + j >= 0 && y + j < img_h)
 				data[(y + j) * img_w + x + i] = color;
+	if(large)
+		lang_letters.after(px, cp, rows, large, x, y);
+}
+
+/* Plan 138: the letters to be seen in the sprites' pictures (lang_seen), and the pictures without their strokes; false: none.
+ * What is drawn then shows the ground of each letter, whatever the palette, the opacity and the sprites over it make of it. */
+bool ScriptCutscene::lang_erase()
+{
+	std::map<CSImage *, std::vector<LangLetters::Found> > letters;
+	lang_seen.clear();
+	lang_erased.clear();
+	for(std::list<CSSprite *>::iterator it = sprite_list.begin(); it != sprite_list.end(); it++)
+	{
+		CSSprite *s = *it;
+		if(!s->visible || s->image == NULL || s->opacity == 0 || s->image->getScale() != 100)
+			continue;
+		uint16 w, h, hx, hy;
+		s->image->shp->get_size(&w, &h);
+		s->image->shp->get_hot_point(&hx, &hy);
+		if(!letters.count(s->image))
+		{
+			const LangLetters::Pixels px = { s->image->shp->get_data(), w, 1, w, h };
+			lang_letters.find(px, letters[s->image]);
+		}
+		const std::vector<LangLetters::Found> &found = letters[s->image];
+		const SDL_Rect &cr = s->clip_rect.w != 0 ? s->clip_rect : clip_rect;
+		for(size_t i = 0; i < found.size(); i++)
+		{
+			LangSeen seen;
+			seen.x = s->x - hx + found[i].x;
+			seen.y = s->y - hy + found[i].y;
+			seen.cp = found[i].cp;
+			if(seen.x >= 0 && seen.y >= 0 && seen.x + 8 <= 320 && seen.y + 8 <= 200 && seen.x + x_off >= cr.x && seen.y + y_off >= cr.y
+			   && seen.x + x_off + 8 <= cr.x + cr.w && seen.y + y_off + 8 <= cr.y + cr.h)
+				lang_seen.push_back(seen);
+		}
+	}
+	if(lang_seen.empty())
+		return false;
+	for(std::map<CSImage *, std::vector<LangLetters::Found> >::iterator it = letters.begin(); it != letters.end(); it++)
+	{
+		if(it->second.empty())
+			continue;
+		uint16 w, h;
+		it->first->shp->get_size(&w, &h);
+		unsigned char *data = it->first->shp->get_data();
+		lang_erased.push_back(std::make_pair(it->first, std::vector<uint8>(data, data + w * h)));
+		for(size_t i = 0; i < it->second.size(); i++)
+		{
+			const LangLetters::Found &f = it->second[i];
+			for(int k = 0; k < 64; k++)
+				if(f.small[k / 8] & (0x80 >> (k % 8)))
+					data[(f.y + k / 8) * w + f.x + k % 8] = (uint8)f.under[k];
+		}
+	}
+	return true;
+}
+
+void ScriptCutscene::lang_put_back()
+{
+	for(size_t i = 0; i < lang_erased.size(); i++)
+		memcpy(lang_erased[i].first->shp->get_data(), &lang_erased[i].second[0], lang_erased[i].second.size());
+	lang_erased.clear();
+}
+
+void ScriptCutscene::lang_snapshot(U6Shape *shp)
+{
+	if(!screen->has_large_letters() || !lang_erase())
+		return;
+	std::vector<uint8> ground(320 * 200);
+	compose_indices(&ground[0]);
+	lang_put_back();
+	const LangLetters::Pixels px = { shp->get_data(), 320, 1, 320, 200 }, below = { &ground[0], 320, 1, 320, 200 };
+	for(size_t i = 0; i < lang_seen.size(); i++)
+	{
+		LangSeen &s = lang_seen[i];
+		LangLetters::read(below, s.x, s.y, s.under);
+		lang_letters.before(px, s.x, s.y, s.under);
+		lang_letters.after(px, s.cp, lang_font->glyph(s.cp), screen->large_letter(s.cp), s.x, s.y, false, true);
+	}
 }
 
 /* Plan 137: letters that are part of a picture, in the language of the configuration (scene.txt: "G <file> <picture> <row>"). The
@@ -2033,6 +2123,8 @@ bool ScriptCutscene::lang_row(CSImage *image, const std::string &text, uint8 col
 
 	const int s = row.scale;
 	const uint8 shade = row.swapped ? colour : row.shade;
+	const LangLetters::Pixels px8 = { data, w, 1, w, h };
+	std::vector<LangSeen> drawn; // plan 138
 	const int left = (x0 + x1 + 1 - lang_width(text) * s) / 2, top = (y0 + y1 + 1 - 8 * s) / 2;
 	for(int pass = 0; pass < 3; pass++) // the light edge, the dark one, the letters
 	{
@@ -2049,14 +2141,23 @@ bool ScriptCutscene::lang_row(CSImage *image, const std::string &text, uint8 col
 			letter.init(cw, 8);
 			memset(letter.get_data(), 0, cw * 8);
 			CSImage small(&letter);
-			draw_lang_char(&small, cp, 0, 0, 1);
+			draw_lang_char(&small, cp, 0, 0, 1, false);
+			const uint8 *large = cp > 0x7F && lang_font && lang_font->has(cp) ? screen->large_letter(cp) : NULL; // (plan 138: twice as large as they are, or to be shown over them)
+			if(large && s == 1 && pass == 2)
+			{
+				LangSeen seen;
+				seen.x = x; seen.y = top; seen.cp = cp;
+				if(LangLetters::read(px8, x, top, seen.under))
+					drawn.push_back(seen);
+			}
 			const bool latin = (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
 			const uint8 c = pass == 0 ? row.light : pass == 1 ? shade : latin && row.key ? row.key : row.swapped ? row.shade : colour;
 			for(int j = 0; j < 8 * s; j++)
 				for(int k = 0; k < cw * s; k++)
 				{
 					const int px = x + k + dx, py = top + j + dy;
-					if(letter.get_data()[j / s * cw + k / s] && px >= 2 && px < w - 2 && py >= 2 && py < h - 2)
+					const bool dot = large && s == 2 ? large[j * 2 + k / 8] >> (7 - k % 8) & 1 : letter.get_data()[j / s * cw + k / s] != 0;
+					if(dot && px >= 2 && px < w - 2 && py >= 2 && py < h - 2)
 						data[py * w + px] = c;
 				}
 			x += cw * s;
@@ -2077,6 +2178,11 @@ bool ScriptCutscene::lang_row(CSImage *image, const std::string &text, uint8 col
 			if(i < w * h)
 				data[i++] = c;
 		}
+	for(size_t i = 0; i < drawn.size(); i++)
+	{
+		lang_letters.before(px8, drawn[i].x, drawn[i].y, drawn[i].under);
+		lang_letters.after(px8, drawn[i].cp, lang_font->glyph(drawn[i].cp), screen->large_letter(drawn[i].cp), drawn[i].x, drawn[i].y, false, true);
+	}
 	return true;
 }
 
@@ -2981,11 +3087,9 @@ void ScriptCutscene::wait()
 }
 
 /* Show the widget  */
-void ScriptCutscene::Display(bool full_redraw)
+/* the ground, the sprites, the stars and the fade */
+void ScriptCutscene::draw_scene(bool full_redraw, bool held)
 {
-	if(cursor && cursor->is_visible())
-		cursor->clear();
-
   if(solid_bg)
   {
     if(full_redraw)
@@ -2993,9 +3097,6 @@ void ScriptCutscene::Display(bool full_redraw)
     else
       screen->fill(bg_color,x_off,y_off,320, 200);
   }
-
-	// [U6 orig] a held mouse button (plan 72): the frame shown last again, drawn opaquely
-	bool held = hold_frame && shown_frame_valid;
 
 	if(screen_opacity > 0 && held)
 		screen->blit(x_off, y_off, &shown_frame[0], 8, 320, 200, 320, false, &clip_rect, 255);
@@ -3052,6 +3153,37 @@ void ScriptCutscene::Display(bool full_redraw)
 			screen->fade(x_off,y_off,320,200, screen_opacity, bg_color);
 		}
 	}
+}
+
+void ScriptCutscene::Display(bool full_redraw)
+{
+	if(cursor && cursor->is_visible())
+		cursor->clear();
+
+	// [U6 orig] a held mouse button (plan 72): the frame shown last again, drawn opaquely
+	bool held = hold_frame && shown_frame_valid;
+
+	const bool large = !held && screen_opacity > 0 && screen->has_large_letters() && lang_erase();
+	if(large)
+	{ // plan 138: once without the letters, for the ground of each
+		std::vector<uint8> pixels;
+		screen->keep_pixels(pixels);
+		draw_scene(full_redraw, held);
+		for(size_t i = 0; i < lang_seen.size(); i++)
+			screen->lang_letter_pixels(x_off + lang_seen[i].x, y_off + lang_seen[i].y, lang_seen[i].under);
+		screen->put_back_pixels(pixels);
+		lang_put_back();
+	}
+
+	draw_scene(full_redraw, held);
+
+	if(large)
+		for(size_t i = 0; i < lang_seen.size(); i++)
+		{
+			const LangSeen &s = lang_seen[i];
+			screen->lang_letter_before(x_off + s.x, y_off + s.y, s.under);
+			screen->lang_letter_after(s.cp, lang_font->glyph(s.cp), x_off + s.x, y_off + s.y, false, true);
+		}
 
 	// the frame just shown, kept for a held button (plan 72)
 	if(!held)

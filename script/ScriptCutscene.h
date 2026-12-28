@@ -29,6 +29,7 @@
 #include "U6Shape.h"
 #include "WOUFont.h"
 #include "Configuration.h"
+#include "LangLetters.h"
 
 class SoundManager;
 class Font;
@@ -129,7 +130,16 @@ private:
 	LangFont *lang_font;
 	int char_width(uint32 cp, bool utf8) const;
 	bool lang_row(CSImage *image, const std::string &text, uint8 colour, const struct LangRow &row);
-	void draw_lang_char(CSImage *image, uint32 cp, int x, int y, uint8 color);
+	void draw_lang_char(CSImage *image, uint32 cp, int x, int y, uint8 color, bool note = true);
+	// plan 138: the letters in the pictures, for the 16 x 16 ones over the window. All the pictures share the record: a letter is
+	// known by its place in its picture and the 64 colours there
+	struct LangSeen { int x, y; uint32 cp; uint32 under[64]; }; // on the canvas
+	LangLetters lang_letters;
+	std::vector<LangSeen> lang_seen;
+	std::vector<std::pair<CSImage *, std::vector<uint8> > > lang_erased;
+	bool lang_erase();
+	void lang_put_back();
+	void draw_scene(bool full_redraw, bool held);
 	uint16 draw_lang_string(CSImage *image, const std::string &text, uint16 x, uint16 y, uint8 color);
 	SDL_Rect clip_rect;
 	uint16 x_off, y_off;
@@ -206,6 +216,7 @@ public:
 	bool lang_text(const std::string &english, const std::string *put, std::string &text) const; // false: none
 	int lang_width(const std::string &text) const;
 	void lang_picture(CSImage *image, const char *filename, int idx);
+	void lang_snapshot(U6Shape *shp); // plan 138: the letters on the sprites are on this picture of the canvas now
 
 	SoundManager *get_sound_manager() { return sound_manager; }
 

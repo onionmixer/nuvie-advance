@@ -145,10 +145,14 @@ class Screen
    uint8 get_ambient() { return shading_ambient; }
    void set_ambient( uint8 ambient ) { shading_ambient = ambient; }
 
-   bool use_large_letters(const std::string &filename); // plan 138
-   void lang_letter_before(uint16 x, uint16 y);
-   void lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y, bool edged = false);
+   void use_large_letters(const std::string &dir); // plan 138: the language's folder; nothing if there are any already
+   void lang_letter_before(uint16 x, uint16 y, const uint32 *known = NULL);
+   bool lang_letter_pixels(uint16 x, uint16 y, uint32 *out); // the 64 there; false: past an edge
+   void lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y, bool edged = false, bool strict = false);
    bool has_large_letters() const { return large_letters != NULL; }
+   const uint8 *large_letter(uint32 cp) const; // 32 bytes; NULL: none
+   void keep_pixels(std::vector<uint8> &out) const;          // the whole screen,
+   void put_back_pixels(const std::vector<uint8> &pixels);   // and back (the pixels only)
    void note_pointer(const SDL_Rect *area, const unsigned char *shape, const unsigned char *under); // NULL: gone
 
    void update();

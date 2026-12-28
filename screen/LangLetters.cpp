@@ -16,6 +16,8 @@
 
 uint32_t LangLetters::load(const unsigned char *p, int bytes)
 {
+ if(bytes == 1)
+   return *p;
  if(bytes == 2)
    {
     uint16_t v;
@@ -35,18 +37,27 @@ uint32_t LangLetters::argb(uint32_t v, int bytes)
  return 0xff000000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
 }
 
-void LangLetters::before(const Pixels &screen, int x, int y)
+bool LangLetters::read(const Pixels &screen, int x, int y, uint32_t *out)
+{
+ if(!inside(screen, x, y))
+   return false;
+ for(int i = 0; i < 64; i++)
+   out[i] = load(screen.data + (y + i / 8) * screen.pitch + (x + i % 8) * screen.bytes, screen.bytes);
+ return true;
+}
+
+void LangLetters::before(const Pixels &screen, int x, int y, const uint32_t *known)
 {
  old_x = old_y = -1;
- if(!inside(screen, x, y))
+ if(!read(screen, x, y, old))
    return;
  old_x = x;
  old_y = y;
- for(int i = 0; i < 64; i++)
-   old[i] = load(screen.data + (y + i / 8) * screen.pitch + (x + i % 8) * screen.bytes, screen.bytes);
+ if(known)
+   memcpy(old, known, sizeof(old));
 }
 
-void LangLetters::after(const Pixels &screen, uint32_t cp, const uint8_t *small, const uint8_t *large, int x, int y, bool edged)
+void LangLetters::after(const Pixels &screen, uint32_t cp, const uint8_t *small, const uint8_t *large, int x, int y, bool edged, bool strict)
 {
  if(!inside(screen, x, y) || x != old_x || y != old_y)
    return;
@@ -57,12 +68,17 @@ void LangLetters::after(const Pixels &screen, uint32_t cp, const uint8_t *small,
  memcpy(cell.small, small, 8);
  memcpy(cell.large, large, 32);
  memcpy(cell.under, old, sizeof(old));
+ read(screen, x, y, cell.drawn);
+ cell.even = true;
  for(int i = 0; i < 64; i++)
-   {
-    cell.drawn[i] = load(screen.data + (y + i / 8) * screen.pitch + (x + i % 8) * screen.bytes, screen.bytes);
-    if(small[i / 8] & (0x80 >> (i % 8)))
+   if(small[i / 8] & (0x80 >> (i % 8)))
+     {
+      if(strict && cell.drawn[i] == old[i])
+        return; // covered by something
+      if(stroke >= 0 && cell.drawn[i] != cell.drawn[stroke])
+        cell.even = false;
       stroke = i;
-   }
+     }
  if(stroke < 0)
    return; // nothing to be seen of it
  cell.ink = cell.drawn[stroke];
@@ -72,7 +88,7 @@ void LangLetters::after(const Pixels &screen, uint32_t cp, const uint8_t *small,
  const uint32_t place = (uint32_t)y << 16 | (uint32_t)x;
  Cells::iterator here = cells.find(place);
  bool again = false;
- if(here != cells.end())
+ if(here != cells.end() && !strict) // (strict: the ground is given)
    for(size_t i = 0; i < here->second.size() && !again; i++)
      if(memcmp(here->second[i].small, small, 8) == 0 && memcmp(here->second[i].drawn, old, sizeof(old)) == 0)
        { // the same letter (or one with the same 8 x 8 picture) over itself, perhaps in another colour: the ground is the one it had
@@ -93,6 +109,50 @@ void LangLetters::after(const Pixels &screen, uint32_t cp, const uint8_t *small,
  at.push_back(cell);
  if(++count > MOST)
    drop_oldest();
+}
+
+const LangLetters::Cell *LangLetters::match(const std::vector<Cell> &at, const uint32_t *now) const
+{
+ const Cell *cell = NULL; // (letters may have the same 8 x 8 picture: the one drawn last)
+ for(size_t i = 0; i < at.size(); i++)
+   if((cell == NULL || at[i].made > cell->made) && memcmp(at[i].drawn, now, sizeof(at[i].drawn)) == 0)
+     cell = &at[i];
+ return cell;
+}
+
+/* the 8 x 8 stroke nearest to a pixel: the colour there, where a letter is half transparent over something of many colours */
+int LangLetters::nearest(const Cell &cell, int low)
+{
+ int best = low, distance = 1000;
+ for(int i = 0; i < 64; i++)
+   if(cell.small[i / 8] & (0x80 >> (i % 8)))
+     {
+      const int dx = i % 8 - low % 8, dy = i / 8 - low / 8, d = dx * dx + dy * dy;
+      if(d < distance)
+        {
+         distance = d;
+         best = i;
+        }
+     }
+ return best;
+}
+
+void LangLetters::find(const Pixels &screen, std::vector<Found> &out)
+{
+ clock++;
+ for(Cells::iterator c = cells.begin(); c != cells.end(); ++c)
+   {
+    const int x = c->first & 0xffff, y = c->first >> 16;
+    uint32_t now[64];
+    if(!read(screen, x, y, now))
+      continue;
+    Cell *cell = const_cast<Cell *>(match(c->second, now));
+    if(cell == NULL)
+      continue;
+    cell->seen = clock;
+    const Found f = { x, y, cell->cp, cell->small, cell->under };
+    out.push_back(f);
+   }
 }
 
 void LangLetters::drop_oldest()
@@ -150,10 +210,7 @@ bool LangLetters::compose(const Pixels &screen, const Pointer *pointer, uint32_t
          now[i] = load(screen.data + py * screen.pitch + px * screen.bytes, screen.bytes);
       }
 
-    Cell *cell = NULL; // (letters may have the same 8 x 8 picture: the one drawn last)
-    for(size_t i = 0; i < c->second.size(); i++)
-      if((cell == NULL || c->second[i].made > cell->made) && memcmp(c->second[i].drawn, now, sizeof(now)) == 0)
-        cell = &c->second[i];
+    Cell *cell = const_cast<Cell *>(match(c->second, now));
     if(cell == NULL)
       continue;
 
@@ -177,7 +234,7 @@ bool LangLetters::compose(const Pixels &screen, const Pointer *pointer, uint32_t
                edge = a >= 0 && b >= 0 && a < 16 && b < 16 && (cell->large[b * 2 + a / 8] & (0x80 >> (a % 8)));
               }
             const bool stroke = cell->small[j / 2] & (0x80 >> (i / 2));
-            out[(size_t)(y * 2 + j) * w2 + x * 2 + i] = argb(ink ? cell->ink : edge ? cell->edge : stroke ? cell->under[low] : cell->drawn[low], screen.bytes);
+            out[(size_t)(y * 2 + j) * w2 + x * 2 + i] = argb(ink ? (cell->even ? cell->ink : cell->drawn[nearest(*cell, low)]) : edge ? cell->edge : stroke ? cell->under[low] : cell->drawn[low], screen.bytes);
            }
         }
    }
