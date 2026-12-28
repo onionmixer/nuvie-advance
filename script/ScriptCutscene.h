@@ -128,6 +128,7 @@ private:
 	LangCatalog *lang; // plan 137: the texts of the scenes in the language of the configuration, and its letters (NULL: English)
 	LangFont *lang_font;
 	int char_width(uint32 cp, bool utf8) const;
+	bool lang_row(CSImage *image, const std::string &text, uint8 colour, const struct LangRow &row);
 	void draw_lang_char(CSImage *image, uint32 cp, int x, int y, uint8 color);
 	uint16 draw_lang_string(CSImage *image, const std::string &text, uint16 x, uint16 y, uint8 color);
 	SDL_Rect clip_rect;
@@ -204,6 +205,7 @@ public:
 	bool has_lang() const { return lang != NULL; } // plan 137
 	bool lang_text(const std::string &english, const std::string *put, std::string &text) const; // false: none
 	int lang_width(const std::string &text) const;
+	void lang_picture(CSImage *image, const char *filename, int idx);
 
 	SoundManager *get_sound_manager() { return sound_manager; }
 
