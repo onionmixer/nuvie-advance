@@ -696,8 +696,8 @@ friend class Magic; // FIXME
  bool u6_rest_song = false; // §274: the Rest command's 0x142F8 09A8 still due
  void u6_rest_song_end(); // §220o: the current Cast came from the command-bar icon (ds:0492 left as it was, not 3)
  void u6_set_pick(int x, int y) { if(game_type_u6()) { u6_pick_x = x; u6_pick_y = y; } }
- // [U6 orig] plan 109i-42 §244 (S14 step 1): ds:B6B3, the last picked record (BSS 0 at start: entry 0x10000 zeroes
- // DS:322E..EDF9). Mirrored at 0x15747's map picks; the other writers are later steps. Nothing reads it yet
+ // [U6 orig] plan 109i-42 §244 (S14 step 1): ds:B6B3, the last picked record or row (BSS 0 at start: entry 0x10000 zeroes
+ // DS:322E..EDF9; -1: a pick or a key that gave none). Written by the map and panel picks and the keys, read by the commands
  int u6_pick_rec = 0;
  MapCoord u6_look_at; // [U6 orig] plan 124: the picked square of the Look that runs (B6AF / B6B1)
  Obj *u6_look_first = NULL; // the thing picked when Look moved on to another record (tiles 0x4DC / 0x4DD)

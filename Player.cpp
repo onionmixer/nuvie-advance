@@ -311,12 +311,6 @@ void Player::set_actor(Actor *new_actor, bool preserve_worktype)
     scroll->set_prompt((char *)prompt.c_str());
 }
 
-/* [U6 orig] ds:2C54 == ds:8E50 (plan 109i-42 §209 / §210, docs/original-bugs/party-selector-alias.md). Boarding sets both
- * (0x27463-0x27474: selected = count, roster[count] = 0) and nuvie sets the party flag with actor 0 selected. The flag is
- * the test, not "the player is actor 0": the selector alias load (§208: selected == count with a party member in
- * roster[count]) sets the flag with that member selected, and an orange potion drunk aboard leaves nuvie's party
- * leader selected (U6UseCode use_potion) while the original's selection stays (0x32EC2 writes no 2C54). The live
- * alias (0x2D13D's restore while the party walks) is not made yet; it extends this function. */
 /* [U6 orig] plan 109 S15b: roster[2C54] - inside the attack spell window the selector is the window's byte (0x10: the
  * caster in ds:3543; below: the raw roster bytes, ds:3542 after a first death) */
 int Player::u6_selected_num()
@@ -377,6 +371,11 @@ bool Player::u6_death_selected(Actor *victim)
     return k >= 0 && k == u6_cast_sel;
 }
 
+/* [U6 orig] ds:2C54 == ds:8E50 (plan 109i-42 §209 / §210, docs/original-bugs/party-selector-alias.md). Boarding sets both
+ * (0x27463-0x27474: selected = count, roster[count] = 0) and nuvie sets the party flag with actor 0 selected. The flag is
+ * the test, not "the player is actor 0": the selector alias load (§208: selected == count with a party member in
+ * roster[count]) sets the flag with that member selected. The alias that begins while the party walks (u6_restore_selector:
+ * the attack spell window, LEAVE, Armageddon) is u6_alias; the flag with 2C54 past the count (u6_past_count) is not aboard. */
 bool Player::u6_aboard()
 {
     return (party->is_in_vehicle() && !u6_past_count()) || u6_alias; // plan 109 S15b-2a: the on-map runtime alias too
