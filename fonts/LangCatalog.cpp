@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 
 #include "nuvieDefs.h"
@@ -32,6 +33,14 @@ static uint32 crc32(const std::string &s)
       crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320 : 0);
    }
  return ~crc;
+}
+
+static bool ascii_only(const std::string &s)
+{
+ for(size_t i = 0; i < s.length(); i++)
+   if((uint8)s[i] >= 0x80)
+     return false;
+ return true;
 }
 
 /* config/<game>/language names the directory (default "en": the game's own texts) */
@@ -114,6 +123,17 @@ bool LangCatalog::add(const std::string &key, const std::string &text)
     values[key.substr(2)] = text;
     return true;
    }
+ if(key.compare(0, 2, "K ") == 0) // K <script, or * for every one> <word>
+   {
+    const size_t word = key.find(' ', 2);
+    if(word == std::string::npos || word + 1 == key.length() || text.empty() || !ascii_only(text))
+      return false;
+    const std::string number = key.substr(2, word - 2);
+    if(number != "*" && (number.empty() || number.length() > 4 || number.find_first_not_of("0123456789") != std::string::npos))
+      return false;
+    words[number == "*" ? (uint32)EVERY : (uint32)atoi(number.c_str())][key.substr(word + 1)] = text;
+    return true;
+   }
  if(sscanf(key.c_str(), "T %u %x %x%c", &script, &at, &crc, &more) == 3)
    {
     Text &t = texts[std::make_pair((uint32)script, (uint32)at)];
@@ -165,4 +185,59 @@ bool LangCatalog::in_set(int set, uint32 cp) const
    if(cp >= sets[set][i].first && cp <= sets[set][i].second)
      return true;
  return false;
+}
+
+/* Plan 135: the script's keywords begin a word of the typed line (0x209DA), so here the longest listed word that begins at a word of the
+ * line stands for its English (the script's own before the common one of the same length); English words stay, other ones are left out.
+ * Nothing left: "~", which begins with no keyword. 49 letters at most: 50 leave ds:E732 without its NUL. tools/lang/keywords.py does the same. */
+std::string LangCatalog::typed_line(uint32 script, const std::string &line) const
+{
+ const size_t limit = 49;
+ std::vector<std::string> kept;
+ std::string out;
+
+ if(ascii_only(line))
+   return line;
+ for(size_t i = 0; i < line.length();)
+   {
+    if(line[i] == ' ')
+      {
+       i++;
+       continue;
+      }
+    const std::string *found = NULL;
+    size_t length = 0;
+    for(int common = 0; common < 2; common++)
+      {
+       std::map<uint32, std::map<std::string, std::string> >::const_iterator t = words.find(common ? (uint32)EVERY : script);
+       if(t == words.end())
+         continue;
+       for(std::map<std::string, std::string>::const_iterator w = t->second.begin(); w != t->second.end(); ++w)
+         if(w->first.length() > length && line.compare(i, w->first.length(), w->first) == 0)
+           {
+            found = &w->second;
+            length = w->first.length();
+           }
+      }
+    size_t end = line.find(' ', i + length);
+    if(end == std::string::npos)
+      end = line.length();
+    std::string english = found ? *found : line.substr(i, end - i);
+    i = end;
+    if(!found && !ascii_only(english))
+      continue;
+    for(size_t p = 0; p <= english.length();) // (a word that means two topics gives two)
+      {
+       size_t e = english.find(' ', p);
+       if(e == std::string::npos)
+         e = english.length();
+       const std::string word = english.substr(p, e - p);
+       p = e + 1;
+       if(std::find(kept.begin(), kept.end(), word) != kept.end() || out.length() + (out.empty() ? 0 : 1) + word.length() > limit)
+         continue;
+       kept.push_back(word);
+       out += (out.empty() ? "" : " ") + word;
+      }
+   }
+ return out.empty() ? "~" : out;
 }

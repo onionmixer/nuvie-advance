@@ -32,6 +32,8 @@ class LangCatalog
 
  std::map<std::pair<uint32, uint32>, Text> texts; // (script, offset)
  std::map<std::string, std::string> values;
+ std::map<uint32, std::map<std::string, std::string> > words; // [script]: a word as it is typed -> the game's; EVERY: for all scripts
+ enum { EVERY = 0xFFFF }; // (no script has this number)
  std::vector<std::pair<uint32, uint32> > sets[10];
 
  public:
@@ -42,6 +44,7 @@ class LangCatalog
  const std::string *converse(uint32 script, uint32 at, const std::string &english) const; // NULL: none, or for other bytes
  const std::string &value(const std::string &english) const;     // as it is when there is none
  bool in_set(int set, uint32 cp) const;
+ std::string typed_line(uint32 script, const std::string &line) const; // plan 135: a line typed in the language -> the English one the script reads
 
  protected:
 
