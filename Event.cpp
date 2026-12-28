@@ -5770,7 +5770,7 @@ bool Event::u6_text_char(const SDL_Event *ev, GUI_Widget *locked) {
     u6_alt_text_owned = false;
     return true;
   }
-  char str[4];
+  char str[12];
   snprintf(str, sizeof(str), "%d", c);
   clear_alt_code();
   PortraitView *pv = view_manager->get_portrait_view();
@@ -8182,7 +8182,7 @@ bool Event::alt_code_teleport(const char *location_string) {
 
 // changed to show time instead of date (SB-X)
 void Event::alt_code_infostring() {
-  char buf[14]; // kkhhmmxxxyyyz
+  char buf[24]; // kkhhmmxxxyyyz
   uint8 karma;
   uint8 hour;
   uint8 minute;

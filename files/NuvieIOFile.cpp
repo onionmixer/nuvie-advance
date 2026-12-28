@@ -141,11 +141,11 @@ bool NuvieIOFileRead::readToBuf(unsigned char *buf, uint32 buf_size)
  if(pos + buf_size > size)
    return false;
 
- fread(buf,1,buf_size,fp); // FIX for partial read.
+ const size_t got = fread(buf,1,buf_size,fp);
 
- pos += buf_size;
+ pos += got;
 
- return true;
+ return got == buf_size;
 }
 
 

@@ -1960,7 +1960,8 @@ void s7e_window_fill(U6ObjList::Mem &x, void *)
         if(fread(&img[0], 1, 0x10000, f) != 0x10000) img.clear();
         fclose(f);
     }
-    for(int o = 0; o < 0x10000 && !img.empty(); o++) x.wset(o, img[o]);
+    if(img.empty()) return;
+    memcpy(x.scratch, &img[0], sizeof(x.scratch)); memcpy(x.win_hi, &img[sizeof(x.scratch)], sizeof(x.win_hi)); memset(x.win_known, 1, sizeof(x.win_known));
 }
 
 /* [U6 orig] plan 109i-42 §268: the tables U6BackBuffer draws from - maptiles / masktype (LZW), tileindx, objtiles,
@@ -10896,8 +10897,8 @@ enum { F4E_WIN_BEGIN = 0x4C5E0, F4E_WIN_END = 0x5C5E0 };
 
 void U6ObjListBridge::f4e_win_image(const U6ObjList::Mem &x, std::vector<uint8> &img, std::vector<uint8> &known)
 {
-    img.assign(0x10000, 0); known.assign(0x10000, 0);
-    for(int o = 0; o < 0x10000; o++) { img[o] = x.wbyte(o); known[o] = x.win_known[o]; }
+    img.assign(x.scratch, x.scratch + sizeof(x.scratch)); img.insert(img.end(), x.win_hi, x.win_hi + sizeof(x.win_hi));   // (wbyte: 0x7800 + 0x8800)
+    known.assign(x.win_known, x.win_known + sizeof(x.win_known));
 }
 
 void U6ObjListBridge::f4e_heap_from_objlist(const unsigned char *raw, size_t n, const unsigned char *worktype)

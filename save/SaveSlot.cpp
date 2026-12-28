@@ -98,7 +98,7 @@ bool SaveSlot::load_info(const char *directory)
  GUI_Widget *widget;
  GUI *gui = GUI::get_gui();
  std::string full_path;
- char buf[30];
+ char buf[40];
  char gender;
  uint8 i;
 

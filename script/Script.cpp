@@ -6613,7 +6613,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         std::string s; char e[4]; Screen *sc=g->get_screen(); for(int y=0;y<200;y++) for(int x=0;x<320;x++) { snprintf(e,sizeof(e),"%02x",sc->u6_index_at((uint16)(x+g->get_game_x_offset()),(uint16)(y+g->get_game_y_offset()))&0xFF); s+=e; }
         lua_pushstring(L,s.c_str()); return 1; }
     else if(!strcmp(op,"past-bytes")) { // plan 115a (test only, read-only): n bytes from ds:a past the segment's variables (U6PastDS.h; "--": not known)
-        std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=U6PastDS::read((uint16)(a+i),false); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v); s+=e; } }
+        std::string s; char e[12]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=U6PastDS::read((uint16)(a+i),false); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v); s+=e; } }
         lua_pushstring(L,s.c_str()); return 1; }
     else if(!strcmp(op,"peer-start")) { MapCoord c=g->get_player()->get_actor()->get_location(); new PeerEffect(c.x,c.y,c.z); return 0; } // plan 115a (test only)
     else if(!strcmp(op,"stray-song")) { std::string s; char e[16]; U6MusicDriver::Stray &t=U6MusicDriver::stray(); snprintf(e,sizeof(e),"%d:",(int)t.song); s=e; for(int i=0;i<U6MusicDriver::Stray::N;i++) { snprintf(e,sizeof(e)," %d",(int)t.v[i]); s+=e; } { std::lock_guard<std::mutex> lk(t.lock); snprintf(e,sizeof(e)," after %d",(int)t.after.size()); s+=e; for(size_t i=0x3150;i<0x3160&&i<t.after.size();i++) { snprintf(e,sizeof(e),"%s%02x",i==0x3150?" ":"",t.after[i]); s+=e; } } lua_pushstring(L,s.c_str()); return 1; } // plan 115a (test only, read-only)

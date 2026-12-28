@@ -70,7 +70,7 @@ bool JoystickDialog::init() {
 	KeyBinder *kb = Game::get_game()->get_keybinder();
 
 	uint8 enable_selection; /*index*/;
-	char enable_buff[11], axis_buff[4];
+	char enable_buff[16], axis_buff[4]; // ("auto detect" and its NUL are 12)
 
 	if(kb->get_enable_joystick() == -1)
 		enable_selection = 4;

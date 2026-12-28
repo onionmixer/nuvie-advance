@@ -74,7 +74,7 @@ void ConverseSpeech::update()
 void ConverseSpeech::play_speech(uint16 actor_num, uint16 sample_num)
 {
  std::string sample_file;
- char filename[20]; // "/speech/charxxx.sam"
+ char filename[32]; // "/speech/charxxx.sam"
  TownsSound sound;
  SoundManager *sm = Game::get_game()->get_sound_manager();
  

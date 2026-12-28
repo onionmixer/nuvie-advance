@@ -91,7 +91,7 @@ void TMXMap::writeLayer(NuvieIOFileWrite *tmx, uint16 sideLength, std::string la
 
   tmx->writeBuf((unsigned char *) header.c_str(), header.length());
 
-  char buf[5]; // 'nnnn\0'
+  char buf[12]; // 'nnnn\0'
 
   uint16 mx,my;
   for(my=0;my<sideLength;my++)
@@ -220,7 +220,7 @@ bool TMXMap::exportMapLevel(uint8 level)
   NuvieIOFileWrite tmx;
   uint16 width = map->get_width(level);
   mapdata = map->get_map_data(level);
-  char level_string[3]; // 'nn\0'
+  char level_string[4]; // 'nnn\0'
   std::string filename;
   snprintf(level_string, sizeof(level_string), "%d", level);
   build_path(savedir, savename + "_" + std::string(level_string) + ".tmx", filename);

@@ -62,8 +62,8 @@ class GameClock
  uint32 u6_load_serial; // plan 109i-42 §114-e: load() replaced the clock (the hour's U6 weather can run Lua)
 // uint32 tick_counter; // moves/turns since last minute
 
- char date_string[11];
- char time_string[11];
+ char date_string[16];
+ char time_string[16];
 
  //bool active; // clock is active and running (false = paused)
 

@@ -139,7 +139,7 @@ void PortraitViewGump::right_arrow()
 
 void PortraitViewGump::Display(bool full_redraw)
 {
- char buf[6]; //xxxxx\n
+ char buf[8]; //xxxxx\n
  //display_level_text();
  //display_spell_list_text();
  SDL_Rect dst;
@@ -194,7 +194,8 @@ void PortraitViewGump::Display(bool full_redraw)
  font->TextExtent(buf, &w, &h);
  font->TextOut(screen->get_sdl_surface(), area.x + 142 - w, area.y + 73, buf);
 
- snprintf(buf, 5, "%d", actor->get_exp());
+ snprintf(buf, sizeof(buf), "%d", actor->get_exp());
+ buf[4] = '\0'; // (four digits have room)
  font->TextExtent(buf, &w, &h);
  font->TextOut(screen->get_sdl_surface(), area.x + 170 - w, area.y + 73, buf);
 

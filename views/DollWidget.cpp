@@ -305,7 +305,7 @@ inline void DollWidget::display_new_doll()
 	}
 }
 
-inline void DollWidget::display_old_doll()
+void DollWidget::display_old_doll()
 {
  Tile *tile;
  uint16 i,j;

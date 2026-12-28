@@ -641,13 +641,14 @@ void SpellView::display_spell_list_text()
 
 void SpellView::display_spell_text(Spell *spell, uint16 line_num, uint8 selected_spell)
 {
-	char num_str[4];
+	char num_str[12];
 	line_num++;
 
 	const std::string name = U6ObjListBridge::get()->spell_text(spell->num, spell->name);
 	if(name != spell->name || !lang_text(screen, font, name, Game::get_game()->get_view_manager()->lang_spell(name), area.x + 16, area.y+(line_num * 8)))
 		font->drawString(screen, name.c_str(), area.x + 16, area.y+(line_num * 8));
-	snprintf(num_str, 3, "%d", (int)(sint16)get_available_spell_count(spell));
+	snprintf(num_str, sizeof(num_str), "%d", (int)(sint16)get_available_spell_count(spell));
+	num_str[2] = '\0'; // (two characters have room)
 	font->drawString(screen, num_str, area.x + NEWMAGIC_BMP_W-24, area.y+(line_num * 8));
 
 	if(spell->num == selected_spell)
@@ -1305,7 +1306,7 @@ std::string SpellView::u6_selftest_page()
 	sint8 index = get_selected_index();
 	int off = index >= num_spells_per_page ? num_spells_per_page : 0;
 	std::string s = std::string("label ") + circle_num_tbl[level-1] + " rows ";
-	char b[32];
+	char b[64];
 	int arrow = -1;
 	for(int i = 0; i < num_spells_per_page && off + i < 16 && cur_spells[off+i] != -1; i++)
 	{

@@ -102,7 +102,7 @@ uint8 SpellViewGump::fill_cur_spell_list()
 
 	//load spell images
 	uint8 i;
-	char filename[24]; // spellbook_spell_xxx.bmp\0
+	char filename[32]; // spellbook_spell_xxx.bmp\0
 	std::string datadir = GUI::get_gui()->get_data_dir();
 	std::string path;
 
@@ -164,7 +164,7 @@ uint8 SpellViewGump::fill_cur_spell_list()
 void SpellViewGump::loadCircleString(std::string datadir)
 {
 	std::string imagefile;
-	char filename[7]; // n.bmp\0
+	char filename[12]; // n.bmp\0
 
 	sprintf(filename, "%d.bmp", level);
 	build_path(datadir, filename, imagefile);
@@ -210,12 +210,13 @@ void SpellViewGump::loadCircleSuffix(std::string datadir, std::string image)
 void SpellViewGump::printSpellQty(uint8 spell_num, uint16 x, uint16 y)
 {
 	Magic *m = Game::get_game()->get_magic();
-	char num_str[4];
+	char num_str[8];
 
 	Spell *spell = m->get_spell((uint8)spell_num);
 
 	uint16 qty = get_available_spell_count(spell);
-	snprintf(num_str, 3, "%d", qty);
+	snprintf(num_str, sizeof(num_str), "%d", qty);
+	num_str[2] = '\0'; // (two characters have room)
 
 	if(qty < 10)
 		x += 5;

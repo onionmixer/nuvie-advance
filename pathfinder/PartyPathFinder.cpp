@@ -605,7 +605,7 @@ bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_ch
     env.active0 = env.bridge->active();
 
     std::vector<U6Formation::Member> members;
-    U6Formation::Member lm = {(int16_t)ll.x, (int16_t)ll.y, leader->get_obj_n(), leader->get_frame_n(), true};
+    U6Formation::Member lm = {(int16_t)ll.x, (int16_t)ll.y, leader->get_obj_n(), (uint8_t)leader->get_frame_n(), true};
     members.push_back(lm);
     env.actors.push_back(leader);
     env.saved_mpts.push_back(leader->get_moves_left());

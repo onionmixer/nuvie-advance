@@ -63,7 +63,7 @@ void SunMoonRibbon::init(Screen *screen)
 
 void SunMoonRibbon::loadBgImage(uint8 num)
 {
-  char filename[6]; // "n.bmp\0"
+  char filename[12]; // "n.bmp\0"
   std::string datadir = GUI::get_gui()->get_data_dir();
   std::string imagefile;
   std::string path;
