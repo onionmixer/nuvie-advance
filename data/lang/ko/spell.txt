@@ -1,0 +1,94 @@
+# Made by tools/lang/story_texts.py build (plan 137). See fonts/LangCatalog.h
+C Create Food	음식 만들기
+C Detect Magic	마법 감지
+C Detect Trap	함정 감지
+C Dispel Magic	마법 해제
+C Douse	불 끄기
+C Harm	상처 입히기
+C Heal	치료
+C Help	구원
+C Ignite	불붙이기
+C Light	빛
+C Infravision	적외선 시야
+C Magic Arrow	마법 화살
+C Poison	중독
+C Reappear	다시 나타내기
+C Sleep	수면
+C Telekinesis	염력
+C Trap	함정
+C Unlock Magic	마법 잠금 풀기
+C Untrap	함정 해제
+C Vanish	사라지게 하기
+C Curse	저주
+C Dispel Field	마법장 해제
+C Fireball	화염구
+C Great Light	강한 빛
+C Lock	마법 잠금
+C Mass Awaken	집단 깨우기
+C Mass Sleep	집단 수면
+C Peer	굽어보기
+C Protection	보호
+C Repel Undead	언데드 쫓기
+C Animate	생명 부여
+C Conjure	생물 소환
+C Disable	무력화
+C Fire Field	불의 장
+C Great Heal	완전 치료
+C Locate	위치 확인
+C Mass Dispel	집단 마법 해제
+C Poison Field	독의 장
+C Sleep Field	수면의 장
+C Wind Change	바람 바꾸기
+C Energy Field	에너지 역장
+C Explosion	폭발
+C Insect Swarm	벌레 떼
+C Invisibility	투명
+C Lightning	번개
+C Paralyze	마비
+C Pickpocket	소매치기
+C Reveal	드러내기
+C Seance	강령술
+C X-ray	투시
+C Charm	매혹
+C Clone	생물 복제
+C Confuse	혼란
+C Flame Wind	화염 바람
+C Hail Storm	우박 폭풍
+C Mass Protect	집단 보호
+C Negate Magic	마법 무효화
+C Poison Wind	독 바람
+C Replicate	물건 복제
+C Web	거미줄
+C Chain Bolt	연쇄 번개
+C Enchant	마법 부여
+C Energy Wind	에너지 바람
+C Fear	공포
+C Gate Travel	문게이트 이동
+C Kill	살해
+C Mass Curse	집단 저주
+C Mass Invis	집단 투명
+C Wing Strike	날개 타격
+C Wizard Eye	마법사의 눈
+C Armageddon	아마겟돈
+C Death Wind	죽음의 바람
+C Eclipse	일식
+C Mass Charm	집단 매혹
+C Mass Kill	집단 살해
+C Resurrect	부활
+C Slime	슬라임 만들기
+C Summon	악마 소환
+C Time Stop	시간 정지
+C Tremor	지진
+C Monster Invisible	괴물 투명
+P ({p})	({p})
+E {p}-{i}	{p}-{i}
+E {p}\n"{i}"	{p}\n"{i}"
+W 1ST	제1
+W 2ND	제2
+W 3RD	제3
+W 4TH	제4
+W 5TH	제5
+W 6TH	제6
+W 7TH	제7
+W 8TH	제8
+W level	서클
