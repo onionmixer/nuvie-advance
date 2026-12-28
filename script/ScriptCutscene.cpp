@@ -35,6 +35,9 @@
 #include "U6AmbientPcm.h"
 #include "Font.h"
 #include "WOUFont.h"
+#include "LangCatalog.h"
+#include "LangFont.h"
+#include "LangText.h"
 #include "Cursor.h"
 #include "Keys.h"
 
@@ -65,6 +68,7 @@ static int nscript_image_new_starfield(lua_State *L);
 static int nscript_image_copy(lua_State *L);
 static int nscript_image_load(lua_State *L);
 static int nscript_image_load_all(lua_State *L);
+static int nscript_lang_text(lua_State *L);
 static int nscript_image_print(lua_State *L);
 static int nscript_image_print_u6(lua_State *L);
 static int nscript_image_draw_line(lua_State *L);
@@ -170,6 +174,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_image_load_all);
    lua_setglobal(L, "image_load_all");
+
+   lua_pushcfunction(L, nscript_lang_text);
+   lua_setglobal(L, "lang_text");
 
    lua_pushcfunction(L, nscript_image_print);
    lua_setglobal(L, "image_print");
@@ -566,6 +573,32 @@ static int nscript_image_load_all(lua_State *L)
 	return 1;
 }
 
+/* plan 137: the argument behind those of image_print and image_print_u6 - none: the text is looked up in the language of the
+ * configuration; true: a name or a typed text, never looked up; "utf8": translated already. true: draw `translated' */
+static bool nscript_lang_arg(lua_State *L, int n, const char *text, std::string &translated)
+{
+	if(lua_type(L, n) == LUA_TSTRING)
+	{
+		translated = text ? text : "";
+		return cutScene->has_lang();
+	}
+	return !lua_toboolean(L, n) && text && cutScene->lang_text(text, NULL, translated);
+}
+
+/* lang_text(english[, put]): the text in the language of the configuration, put in the place of its {s} or {n}; nil: none */
+static int nscript_lang_text(lua_State *L)
+{
+	const char *english = luaL_checkstring(L, 1);
+	std::string put, text;
+
+	if(!lua_isnoneornil(L, 2))
+		put = luaL_checkstring(L, 2);
+	if(!cutScene->lang_text(english, lua_isnoneornil(L, 2) ? NULL : &put, text))
+		return 0;
+	lua_pushstring(L, text.c_str());
+	return 1;
+}
+
 static int nscript_image_print(lua_State *L)
 {
 	CSImage *img = nscript_get_image_from_args(L, 1);
@@ -575,8 +608,15 @@ static int nscript_image_print(lua_State *L)
 	uint16 x = lua_tointeger(L, 5);
 	uint16 y = lua_tointeger(L, 6);
 	uint8 color = lua_tointeger(L, 7);
+	std::string translated;
+	bool utf8 = nscript_lang_arg(L, 8, text, translated);
 
-	cutScene->print_text(img, text, &x, &y, startx, width, color);
+	if(utf8 && lua_isnoneornil(L, 8) && x > startx) // a line put in the middle by hand: the middle stays
+	{
+		const int at = x + ((int)cutScene->get_font()->getStringWidth(text) - cutScene->lang_width(translated)) / 2;
+		x = at < 0 ? 0 : at;
+	}
+	cutScene->print_text(img, utf8 ? translated.c_str() : text, &x, &y, startx, width, color, utf8);
 
 	lua_pushinteger(L, x);
 	lua_pushinteger(L, y);
@@ -600,7 +640,11 @@ static int nscript_image_print_u6(lua_State *L)
 	uint16 y = 0;
 
 	if(img && text)
-		cutScene->print_text_u6(img, text, ox, oy, xmax, ymax, align, color, &x, &y);
+	{
+		std::string translated;
+		bool utf8 = nscript_lang_arg(L, 9, text, translated);
+		cutScene->print_text_u6(img, utf8 ? translated.c_str() : text, ox, oy, xmax, ymax, align, color, &x, &y, utf8);
+	}
 
 	lua_pushinteger(L, x);
 	lua_pushinteger(L, y);
@@ -1445,7 +1489,10 @@ static int nscript_canvas_string_length(lua_State *L)
 	Font *font = cutScene->get_font();
 	const char *str = lua_tostring(L, 1);
 
-	lua_pushinteger(L, font->getStringWidth(str));
+	if(lua_type(L, 2) == LUA_TSTRING && cutScene->has_lang()) // (plan 137: "utf8")
+		lua_pushinteger(L, cutScene->lang_width(str));
+	else
+		lua_pushinteger(L, font->getStringWidth(str));
 	return 1;
 }
 
@@ -1813,6 +1860,24 @@ ScriptCutscene::ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm) : G
 		config_get_path(config, "u6.set", path);
 		font->init(path.c_str());
 	}
+	// plan 137: the opening runs before the game's own catalog and fonts are there
+	lang = NULL;
+	lang_font = NULL;
+	if(game_type == NUVIE_GAME_U6 && (lang = LangCatalog::create_scenes(config)) != NULL)
+	{
+		std::string dir;
+		LangCatalog::directory(config, dir);
+		build_path(dir, "font8.dat", path);
+		lang_font = new LangFont();
+		if(!lang_font->load(path))
+		{
+			DEBUG(0,LEVEL_ERROR,"no font for the language: %s\n", path.c_str());
+			delete lang_font;
+			delete lang;
+			lang_font = NULL;
+			lang = NULL;
+		}
+	}
 	//FIXME load other fonts for MD / SE if needed here.
 	if(game_type == NUVIE_GAME_SE)
 	{
@@ -1873,6 +1938,63 @@ ScriptCutscene::ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm) : G
 ScriptCutscene::~ScriptCutscene()
 {
 	delete font;
+	delete lang_font;
+	delete lang;
+}
+
+bool ScriptCutscene::lang_text(const std::string &english, const std::string *put, std::string &text) const
+{
+	return lang && lang->scene(english, put, text);
+}
+
+/* the width of a character: the letters of the language are 8 pixels wide */
+int ScriptCutscene::char_width(uint32 cp, bool utf8) const
+{
+	return utf8 && cp > 0x7F ? 8 : ((WOUFont *)font)->getCharWidth((uint8)cp);
+}
+
+int ScriptCutscene::lang_width(const std::string &text) const
+{
+	int width = 0;
+	uint32 cp;
+	for(size_t i = 0; i < text.length();)
+	{
+		i += LangText::next(text, i, cp);
+		width += char_width(cp, true);
+	}
+	return width;
+}
+
+/* a character of the language onto a picture ('?' when the font has none); nothing outside it */
+void ScriptCutscene::draw_lang_char(CSImage *image, uint32 cp, int x, int y, uint8 color)
+{
+	uint16 img_w, img_h;
+	image->shp->get_size(&img_w, &img_h);
+	const uint8 *rows = cp > 0x7F && lang_font ? lang_font->glyph(cp) : NULL;
+	if(!rows)
+	{
+		const uint8 c = cp > 0x7F ? '?' : (uint8)cp;
+		if(x >= 0 && y >= 0 && x + ((WOUFont *)font)->getCharWidth(c) <= img_w && y + ((WOUFont *)font)->getCharHeight() <= img_h)
+			((WOUFont *)font)->drawCharToShape(image->shp, c, x, y, color);
+		return;
+	}
+	unsigned char *data = image->shp->get_data();
+	for(int j = 0; j < 8; j++)
+		for(int i = 0; i < 8; i++)
+			if((rows[j] >> (7 - i) & 1) && x + i >= 0 && x + i < img_w && y + j >= 0 && y + j < img_h)
+				data[(y + j) * img_w + x + i] = color;
+}
+
+uint16 ScriptCutscene::draw_lang_string(CSImage *image, const std::string &text, uint16 x, uint16 y, uint8 color)
+{
+	uint32 cp;
+	for(size_t i = 0; i < text.length();)
+	{
+		i += LangText::next(text, i, cp);
+		draw_lang_char(image, cp, x, y, color);
+		x += char_width(cp, true);
+	}
+	return x;
 }
 
 bool ScriptCutscene::is_lzc(const char *filename)
@@ -2160,7 +2282,7 @@ std::vector<std::string> ScriptCutscene::load_text(const char *filename, uint8 i
  * A glyph (0x235E0, mcgadrv 0x12) wraps first when x + w - 1 > xmax, is drawn opaquely (font 15 = color, 0 = 0x31) and
  * moves x by its width, x clamped to xmax; newline: x = 0, y += font height (the screen scroll at ymax never happens in
  * the intro, so y stays). Returns the cursor in *x, *y. */
-void ScriptCutscene::print_text_u6(CSImage *image, const char *s, uint16 ox, uint16 oy, uint16 xmax, uint16 ymax, uint8 align, uint8 color, uint16 *x, uint16 *y)
+void ScriptCutscene::print_text_u6(CSImage *image, const char *s, uint16 ox, uint16 oy, uint16 xmax, uint16 ymax, uint8 align, uint8 color, uint16 *x, uint16 *y, bool utf8)
 {
 	WOUFont *f = (WOUFont *)font;
 	uint16 img_w, img_h;
@@ -2174,21 +2296,28 @@ void ScriptCutscene::print_text_u6(CSImage *image, const char *s, uint16 ox, uin
 				data[(oy + j) * img_w + ox + i] = 0x31;
 
 	std::string str = s;
-	std::vector<uint8> t(str.begin(), str.end());
+	std::vector<uint32> t; // (plan 137: characters; English: its bytes)
+	for(size_t i = 0; i < str.length();)
+	{
+		uint32 cp = (uint8)str[i];
+		i += utf8 ? LangText::next(str, i, cp) : 1;
+		t.push_back(cp);
+	}
 	t.push_back(0);
 
 	int cx = 0;
 	int cy = 0;
-	#define U6W(c) ((int)f->getCharWidth(c))
+	#define U6W(c) char_width(c, utf8)
 	#define U6_NEWLINE() { cx = 0; if(cy + h < ymax) cy += h; }
-	#define U6_PUTC(c) { uint8 ch_ = (c); \
+	#define U6_PUTC(c) { uint32 ch_ = (c); \
 		if(ch_ == 0xd) cx = 0; \
 		else if(ch_ == 0xa) U6_NEWLINE() \
 		else { \
 			int w_ = U6W(ch_); \
 			if(cx + w_ - 1 > xmax) U6_NEWLINE() \
 			if(ox + cx + w_ <= img_w && oy + cy + h <= img_h) \
-				f->drawCharToShape(image->shp, ch_, ox + cx, oy + cy, color); \
+				{ if(utf8) draw_lang_char(image, ch_, ox + cx, oy + cy, color); \
+				  else f->drawCharToShape(image->shp, (uint8)ch_, ox + cx, oy + cy, color); } \
 			cx += w_; \
 			if(cx > xmax) cx = xmax; \
 		} }
@@ -2203,7 +2332,7 @@ void ScriptCutscene::print_text_u6(CSImage *image, const char *s, uint16 ox, uin
 			size_t si = p;
 			for(;;)
 			{
-				uint8 al = t[si++];
+				uint32 al = t[si++];
 				if(al == 0 || al == 0xa)
 					break;
 				if(al == 0x20)
@@ -2217,7 +2346,7 @@ void ScriptCutscene::print_text_u6(CSImage *image, const char *s, uint16 ox, uin
 		int sum = cx;
 		for(size_t si = p;;)
 		{
-			uint8 al = t[si];
+			uint32 al = t[si];
 			if(al == 0 || al == 0xa)
 			{
 				e = si + 1;
@@ -2285,7 +2414,7 @@ void ScriptCutscene::print_text_u6(CSImage *image, const char *s, uint16 ox, uin
 			U6_PUTC(t[from]);
 
 		p = e;
-		uint8 last = t[p - 1];
+		uint32 last = t[p - 1];
 		if(last != 0 && last != 0xa)
 		{
 			U6_NEWLINE();
@@ -2303,8 +2432,10 @@ void ScriptCutscene::print_text_u6(CSImage *image, const char *s, uint16 ox, uin
 	*y = cy;
 }
 
-void ScriptCutscene::print_text(CSImage *image, const char *s, uint16 *x, uint16 *y, uint16 startx, uint16 width, uint8 color)
+void ScriptCutscene::print_text(CSImage *image, const char *s, uint16 *x, uint16 *y, uint16 startx, uint16 width, uint8 color, bool utf8)
 {
+	#define TEXT_WIDTH(s) (utf8 ? lang_width(s) : (int)font->getStringWidth((s).c_str()))
+	#define DRAW_TEXT(s) (utf8 ? draw_lang_string(image, s, *x, *y, color) : ((WOUFont *)font)->drawStringToShape(image->shp, (s).c_str(), *x, *y, color))
 	int len=*x-startx;
 	size_t start=0;
 	size_t found;
@@ -2318,7 +2449,7 @@ void ScriptCutscene::print_text(CSImage *image, const char *s, uint16 *x, uint16
 	  {
 	    std::string token = str.substr(start,found-start);
 
-	    int token_len = font->getStringWidth(token.c_str());
+	    int token_len = TEXT_WIDTH(token);
 
 	    if(len + token_len + space_width > width)
 	    {
@@ -2330,7 +2461,7 @@ void ScriptCutscene::print_text(CSImage *image, const char *s, uint16 *x, uint16
 
 	    	  for(it=tokens.begin() ; it != tokens.end() ; it++ )
 	    	  {
-	    		  *x = ((WOUFont *)font)->drawStringToShape(image->shp, (*it).c_str(), *x, *y, color);
+	    		  *x = DRAW_TEXT((*it));
 	    		  *x += new_space;
 	    	  }
 	    	*y += 8;
@@ -2353,22 +2484,24 @@ void ScriptCutscene::print_text(CSImage *image, const char *s, uint16 *x, uint16
 
 	  for(it=tokens.begin() ; it != tokens.end() ; it++ )
 	  {
-	  	 *x = ((WOUFont *)font)->drawStringToShape(image->shp, (*it).c_str(), *x, *y, color);
+	  	 *x = DRAW_TEXT((*it));
 	  	 *x += space_width;
 	  }
 
 	  if(start < str.length())
 	  {
 		std::string token = str.substr(start, str.length() - start);
-	    if(len + font->getStringWidth(token.c_str()) > width)
+	    if(len + TEXT_WIDTH(token) > width)
 	    {
 	    	*y += 8;
 	    	*x = startx;
 	    }
-	  	*x = ((WOUFont *)font)->drawStringToShape(image->shp, token.c_str(), *x, *y, color);
+	  	*x = DRAW_TEXT(token);
 	  }
 
 
+	#undef DRAW_TEXT
+	#undef TEXT_WIDTH
 	//font->drawStringToShape(image->shp, string, x, y, color);
 }
 

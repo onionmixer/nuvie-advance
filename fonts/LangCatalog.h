@@ -39,6 +39,7 @@ class LangCatalog
  enum { EVERY = 0xFFFF }; // (no script has this number)
  std::vector<std::pair<uint32, uint32> > sets[10];
  std::map<uint32, Text> books; // plan 137, by the number
+ std::map<std::string, std::string> scenes; // plan 137: "I <English>", "G <file> <picture> <row>"
  LangEngine *texts_of_engine; // plan 136: the engine's own texts (NULL: the language has none)
 
  public:
@@ -55,6 +56,9 @@ class LangCatalog
  bool in_set(int set, uint32 cp) const;
  bool choice(const std::string &text, size_t &at, uint32 before, std::string &out) const; // "\1{A|B}" at `at': A or B behind out, at: its '}'; false: none there
  bool book(uint32 n, const std::string &english, std::string &out) const; // plan 137 (false: none, or for other bytes)
+ static LangCatalog *create_scenes(Configuration *config);       // plan 137: the opening's and the ending's texts alone (NULL: none)
+ bool scene(const std::string &english, const std::string *put, std::string &out) const; // put: for its {s} or {n}; false: none
+ bool picture(const std::string &place, std::string &out) const;                // "<file> <picture> <row>"
  LangEngine *engine() const { return texts_of_engine; }
  std::string typed_line(uint32 script, const std::string &line) const; // plan 135: a line typed in the language -> the English one the script reads
 

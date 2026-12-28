@@ -34,6 +34,8 @@ class SoundManager;
 class Font;
 class U6LineWalker;
 class Cursor;
+class LangCatalog;
+class LangFont;
 
 #include "lua.hpp"
 
@@ -123,6 +125,11 @@ private:
 	uint8 *palette;
 	SoundManager *sound_manager;
 	WOUFont *font;
+	LangCatalog *lang; // plan 137: the texts of the scenes in the language of the configuration, and its letters (NULL: English)
+	LangFont *lang_font;
+	int char_width(uint32 cp, bool utf8) const;
+	void draw_lang_char(CSImage *image, uint32 cp, int x, int y, uint8 color);
+	uint16 draw_lang_string(CSImage *image, const std::string &text, uint16 x, uint16 y, uint8 color);
 	SDL_Rect clip_rect;
 	uint16 x_off, y_off;
 	uint32 next_time;
@@ -192,8 +199,11 @@ public:
 	void Display(bool full_redraw);
 	virtual void Hide();
 
-	void print_text(CSImage *image, const char *string, uint16 *x, uint16 *y, uint16 startx, uint16 width, uint8 color);
-	void print_text_u6(CSImage *image, const char *string, uint16 ox, uint16 oy, uint16 xmax, uint16 ymax, uint8 align, uint8 color, uint16 *x, uint16 *y);
+	void print_text(CSImage *image, const char *string, uint16 *x, uint16 *y, uint16 startx, uint16 width, uint8 color, bool utf8 = false);
+	void print_text_u6(CSImage *image, const char *string, uint16 ox, uint16 oy, uint16 xmax, uint16 ymax, uint8 align, uint8 color, uint16 *x, uint16 *y, bool utf8 = false);
+	bool has_lang() const { return lang != NULL; } // plan 137
+	bool lang_text(const std::string &english, const std::string *put, std::string &text) const; // false: none
+	int lang_width(const std::string &text) const;
 
 	SoundManager *get_sound_manager() { return sound_manager; }
 

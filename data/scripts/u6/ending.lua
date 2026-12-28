@@ -484,10 +484,34 @@ local function play()
 	y=y+8
 	image_print(scroll_img, "Thou hast completed Ultima VI: The False", 8, 303, 34, y, 0x3e)
 	y=y+8
-	image_print(scroll_img, line1, 8, 303, math.floor((318-canvas_string_length(line1)) / 2), y, 0x3e)
+	-- (plan 137: the time in the language of the configuration, made of its own pieces: "Prophet, in {s}.")
+	local time = {}
+	local function time_piece(n, one, more)
+		if n == 1 then
+			more = one
+		end
+		time[#time+1] = lang_text(more, tostring(n)) or false
+	end
+	if years > 0 then time_piece(years, "{n} year", "{n} years") end
+	if months > 0 then time_piece(months, "{n} month", "{n} months") end
+	if days > 0 or #time == 0 then time_piece(days, "{n} day", "{n} days") end
+	local utf8 = true
+	for i, piece in ipairs(time) do
+		utf8 = utf8 and piece
+	end
+	utf8 = utf8 and lang_text("Prophet, in {s}.", table.concat(time, " "))
+	if utf8 then
+		line1, line2 = utf8, ""
+	end
+	if utf8 then
+		local _, last = image_print(scroll_img, line1, 8, 303, math.max(8, math.floor((318-canvas_string_length(line1, "utf8")) / 2)), y, 0x3e, "utf8")
+		y = last -- (it may need two lines, as the English one)
+	else
+		image_print(scroll_img, line1, 8, 303, math.floor((318-canvas_string_length(line1)) / 2), y, 0x3e, true)
+	end
 	y=y+8
 	if line2 ~= "" then
-		image_print(scroll_img, line2, 8, 303, math.floor((318-canvas_string_length(line2)) / 2), y, 0x3e)
+		image_print(scroll_img, line2, 8, 303, math.floor((318-canvas_string_length(line2)) / 2), y, 0x3e, true)
 		y=y+8
 	end
 	image_print(scroll_img, "Report thy feat unto Lord British at Origin", 8, 303, 23, y, 0x3e)

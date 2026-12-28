@@ -102,6 +102,49 @@ LangCatalog *LangCatalog::create(Configuration *config)
  return NULL;
 }
 
+/* plan 137: the opening runs before the game is loaded, and needs none of its texts */
+LangCatalog *LangCatalog::create_scenes(Configuration *config)
+{
+ std::string dir;
+
+ if(!directory(config, dir))
+   return NULL;
+ LangCatalog *catalog = new LangCatalog();
+ catalog->load_other(dir, "scene.txt", "U6_LANG_SCENE");
+ if(!catalog->scenes.empty())
+   return catalog;
+ delete catalog;
+ return NULL;
+}
+
+bool LangCatalog::scene(const std::string &english, const std::string *put, std::string &out) const
+{
+ const std::map<std::string, std::string>::const_iterator s = scenes.find("I " + english);
+ if(s == scenes.end())
+   return false;
+ std::string text = s->second;
+ for(size_t i = 0; put && i + 2 < text.length(); i++)
+   if(text[i] == '{' && (text[i + 1] == 's' || text[i + 1] == 'n') && text[i + 2] == '}')
+     {
+      std::string as_is; // (no marks in it)
+      for(size_t k = 0; k < put->length(); k++)
+        as_is += (*put)[k] == '\\' ? std::string("\\\\") : std::string(1, (*put)[k]);
+      text.replace(i, 3, as_is);
+      i += as_is.length() - 1;
+     }
+ out = plain(text);
+ return true;
+}
+
+bool LangCatalog::picture(const std::string &place, std::string &out) const
+{
+ const std::map<std::string, std::string>::const_iterator s = scenes.find("G " + place);
+ if(s == scenes.end())
+   return false;
+ out = plain(s->second);
+ return true;
+}
+
 void LangCatalog::load_other(const std::string &dir, const char *file, const char *variable)
 {
  std::string path;
@@ -184,6 +227,13 @@ bool LangCatalog::add(const std::string &key, const std::string &text)
     t.text = text;
     return true;
    }
+ if(key.compare(0, 2, "I ") == 0 || key.compare(0, 2, "G ") == 0)
+   {
+    if(text.empty())
+      return false;
+    scenes[key.substr(0, 2) + plain(key.substr(2))] = text;
+    return true;
+   }
  if(sscanf(key.c_str(), "S %u%c", &script, &more) == 1 && script < 10)
    {
     for(const char *p = text.c_str(); *p;)
@@ -235,7 +285,7 @@ std::string LangCatalog::plain(const std::string &text) const
       out += text[i];
     else if(!choice(text, i, LangText::last(out), out))
       {
-       out += n == 'n' ? '\n' : n == 'h' ? LangText::MARK_ON : n == 'e' ? LangText::MARK_OFF : n;
+       out += n == 'n' ? '\n' : n == 'q' ? '\x7f' : n == 'h' ? LangText::MARK_ON : n == 'e' ? LangText::MARK_OFF : n;
        i++;
       }
    }

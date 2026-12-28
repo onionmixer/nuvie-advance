@@ -1995,7 +1995,7 @@ g_keycode_tbl =
 local function u6_line_input(img, rx, ry, rxmax, maxlen, echo, fg)
 	fg = fg or 0x3d -- (plan 112v: the transferred character's new name is typed in colour 0)
 	local text = ""
-	local cx = image_print_u6(img, "", rx, ry, rxmax, 8, 0, fg)
+	local cx = image_print_u6(img, "", rx, ry, rxmax, 8, 0, fg, true)
 	canvas_set_update_interval(14)
 	while true do
 		local frames = 0
@@ -2006,7 +2006,7 @@ local function u6_line_input(img, rx, ry, rxmax, maxlen, echo, fg)
 			frames = frames + 1
 			if frames == 20 then
 				frames = 0
-				image_print_u6(img, "_", rx + cx, ry, 8, 8, 0, colour)
+				image_print_u6(img, "_", rx + cx, ry, 8, 8, 0, colour, true)
 				if colour == fg then
 					colour = 0x31
 				else
@@ -2029,7 +2029,7 @@ local function u6_line_input(img, rx, ry, rxmax, maxlen, echo, fg)
 				key = input
 			end
 		end
-		image_print_u6(img, "_", rx + cx, ry, 8, 8, 0, 0x31)
+		image_print_u6(img, "_", rx + cx, ry, 8, 8, 0, 0x31, true)
 		if key == 27 or (key == 13 and text == "") then
 			canvas_set_update_interval(25)
 			return nil
@@ -2039,7 +2039,7 @@ local function u6_line_input(img, rx, ry, rxmax, maxlen, echo, fg)
 		elseif key == 8 then
 			if text ~= "" then
 				text = string.sub(text, 1, -2)
-				cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, fg)
+				cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, fg, true)
 			end
 		elseif g_keycode_tbl[key] ~= nil and string.len(text) < maxlen then
 			text = text .. g_keycode_tbl[key]
@@ -2047,7 +2047,7 @@ local function u6_line_input(img, rx, ry, rxmax, maxlen, echo, fg)
 				canvas_set_update_interval(25)
 				return text
 			end
-			cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, fg)
+			cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, fg, true)
 		end
 	end
 end
@@ -2139,7 +2139,7 @@ local function portrait_screen(img, p, c, keys)
 	-- name centred in x 30-291 at y 89 (0x13237-0x1325E) and the four pictures
 	vellum_clear(img)
 	image_draw_line(img, 12, 18, 275, 18, 0x3d) -- the horizontal line stops before ex - 1: x 12-273
-	image_print_u6(img, c.name, 12, 9, 261, 7, 2, 0x3d)
+	image_print_u6(img, c.name, 12, 9, 261, 7, 2, 0x3d, true)
 	portrait_show(p, true)
 	while true do
 		-- [U6 orig] 0x133A4: [5A6A] = ([5A46] == 'F' and 0 or 6) + [5A2E]; gender 0 is female
@@ -2242,7 +2242,7 @@ local function create_character()
 			end
 			name.text = text
 			-- [U6 orig] 0x14311-0x14340: the name centred at y 119, the gender question at y 135
-			image_print_u6(bg.image, text, 26, 39, 232, 8, 2, 0x3d)
+			image_print_u6(bg.image, text, 26, 39, 232, 8, 2, 0x3d, true)
 			image_print_u6(bg.image, "And art thou Male, or Female?", 26, 55, 232, 8, 2, 0x3d)
 			-- [U6 orig] 0x14343-0x14385: one letter at (157, 151) until M or F; ESC goes back to the name
 			local g
@@ -2435,7 +2435,8 @@ local function create_character()
 	
 	scroll_img = image_load("blocks.shp", 3)
 	scroll.image = scroll_img
-	image_print_u6(scroll_img, "\"The path of the Avatar lies beneath thy feet, worthy "..name.text..",\127 the gypsy intones. With a mysterious smile, she passes you the flask of shimmering liquids. \"Drink of these waters and go forth among our people, who shall receive thee in joy!\127", 7, 16, 303, 47, 3, 0x3e) -- [U6 orig] 0x1b110
+	local path_text = lang_text("\"The path of the Avatar lies beneath thy feet, worthy {s},\127 the gypsy intones. With a mysterious smile, she passes you the flask of shimmering liquids. \"Drink of these waters and go forth among our people, who shall receive thee in joy!\127", name.text) -- (plan 137: in the language of the configuration)
+	image_print_u6(scroll_img, path_text or "\"The path of the Avatar lies beneath thy feet, worthy "..name.text..",\127 the gypsy intones. With a mysterious smile, she passes you the flask of shimmering liquids. \"Drink of these waters and go forth among our people, who shall receive thee in joy!\127", 7, 16, 303, 47, 3, 0x3e, path_text and "utf8" or true) -- [U6 orig] 0x1b110
 	-- [U6 orig] 0x15FC4-0x15FD3 (plan 77): text 0x85 prepared (keys emptied) and waited for by 0x14E3E(0); any key goes on
 	input_flush_keys()
 	gypsy_wait(gypsy_render_rest)
@@ -2668,16 +2669,33 @@ end
 -- [U6 orig] 0x12990: the old character's column (x 83, colour 2) and the new one's (x 164, colour 9) in x 83-291,
 -- y 99-174
 local function transfer_columns(img, o, c)
+	local utf8 = true
+	local function word(english) -- (plan 137: the words of the table, not the name)
+		local text = lang_text(english)
+		if text ~= nil then
+			utf8 = "utf8"
+		end
+		return text or english
+	end
 	local function column(name, male, class, ...)
 		local sex = "Female"
 		if male then
 			sex = "Male"
 		end
-		return table.concat({name, sex, class, ...}, "\n")
+		return table.concat({name, word(sex), word(class), ...}, "\n")
 	end
 	image_print_u6(img, "", 65, 19, 208, 75, 0, 2)
-	image_print_u6(img, column(o.name, o.male, o.class, o.str, o.dex, o.int, o.magic, o.exp, o.level), 65, 21, 208, 73, 0, 2)
-	image_print_u6(img, column(c.name, c.gender == 1, "Avatar", c.str, c.dex, c.int, c.int, c.new_exp, c.level), 146, 21, 127, 73, 0, 9)
+	local old = column(o.name, o.male, o.class, o.str, o.dex, o.int, o.magic, o.exp, o.level)
+	local new = column(c.name, c.gender == 1, "Avatar", c.str, c.dex, c.int, c.int, c.new_exp, c.level)
+	if utf8 == "utf8" then -- (the names are the bytes of a file)
+		image_print_u6(img, o.name, 65, 21, 208, 7, 0, 2, true)
+		image_print_u6(img, string.sub(old, string.len(o.name) + 2), 65, 29, 208, 65, 0, 2, utf8)
+		image_print_u6(img, c.name, 146, 21, 127, 7, 0, 9, true)
+		image_print_u6(img, string.sub(new, string.len(c.name) + 2), 146, 29, 127, 65, 0, 9, utf8)
+	else
+		image_print_u6(img, old, 65, 21, 208, 73, 0, 2, true)
+		image_print_u6(img, new, 146, 21, 127, 73, 0, 9, true)
+	end
 end
 
 -- [U6 orig] 0x12C06-0x12C61: N, S, C, A and ESC (Abort's rectangle copied) in 0x58FE..0x5936
@@ -2696,7 +2714,14 @@ local function transfer_compare(img, buttons, kind, o, c)
 	image_print_u6(img, title, 65, 9, 80, 7, 0, 0x3d)
 	image_print_u6(img, "Ultima VI", 146, 9, 127, 7, 0, 0x3d)
 	image_draw_line(img, 12, 18, 275, 18, 0x3d)
-	image_print_u6(img, "Name\nSex\nClass\nStr\nDex\nInt\nMagic\nExp\nLevel", 12, 21, 47, 73, 1, 0x3d)
+	local fields, utf8 = {"Name", "Sex", "Class", "Str", "Dex", "Int", "Magic", "Exp", "Level"}, true
+	for i, english in ipairs(fields) do -- (plan 137: each in the language of the configuration)
+		local text = lang_text(english)
+		if text ~= nil then
+			fields[i], utf8 = text, "utf8"
+		end
+	end
+	image_print_u6(img, table.concat(fields, "\n"), 12, 21, 47, 73, 1, 0x3d, utf8)
 	transfer_columns(img, o, c)
 	local i
 	for i = 1, #buttons do
