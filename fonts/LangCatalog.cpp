@@ -271,7 +271,18 @@ bool LangCatalog::book(uint32 n, const std::string &english, std::string &out) c
  std::map<uint32, Text>::const_iterator t = books.find(n);
  if(t == books.end() || t->second.crc != crc32(english))
    return false;
- out = plain(t->second.text);
+ std::string text = plain(t->second.text);
+ size_t from = 0; // (behind the last piece of runes taken from the English)
+ for(size_t i = text.find("<>"); i != std::string::npos; i = text.find("<>", i))
+   {
+    const size_t start = english.find('<', from), end = start == std::string::npos ? start : english.find('>', start);
+    if(end == std::string::npos)
+      return false; // (more of them than the English has)
+    from = end + 1;
+    text.replace(i, 2, english, start, from - start);
+    i += from - start;
+   }
+ out = text;
  return true;
 }
 

@@ -12,7 +12,8 @@
  *  In a T text $P $N $G $T $Y $Z $0..$9 #0..#9 and '*' are the game's own; \n is a line break, \\ a backslash, \h .. \e a keyword's marks,
  *  \1{A|B} is A behind a character of the set 1, else B (neither form may hold '|' or '}'). The text of a look (0xF1) is a whole sentence.
  *
- *  book.txt (plan 137): B <n> <CRC32> TAB <text>  the text n (from 1) of book.dat, for one with these bytes; its <..> are the runes, '*' the page stops
+ *  book.txt (plan 137): B <n> <CRC32> TAB <text>  the text n (from 1) of book.dat, for one with these bytes; its <..> are the runes, '*' the page stops;
+ *    an empty <> stands for the runes of the English text, the first for its first <..> and so on (the original's own text is kept out of the file)
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
