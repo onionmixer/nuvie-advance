@@ -173,6 +173,7 @@ bool Cursor::display(sint32 px, sint32 py)
     save_backing((uint32)px, (uint32)py, (uint32)ptr->w, (uint32)ptr->h);
 
     screen->blit((uint16)px, (uint16)py, ptr->shapedat, 8, ptr->w, ptr->h, ptr->w, true);
+    screen->note_pointer(&cleanup_area, ptr->shapedat, cleanup); // plan 138
 
 //    screen->update(px, py, ptr->w, ptr->h);
     add_update(px, py, ptr->w, ptr->h);
@@ -188,6 +189,7 @@ void Cursor::clear()
 {
     if(cleanup)
     {
+        screen->note_pointer(NULL, NULL, NULL);
         screen->restore_area(cleanup, &cleanup_area);
         cleanup = NULL;
 //        screen->update(cleanup_area.x, cleanup_area.y, cleanup_area.w, cleanup_area.h);

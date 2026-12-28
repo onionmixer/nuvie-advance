@@ -402,6 +402,8 @@ set(SOURCE_FILES
     screen/GamePalette.h
     screen/Scale.cpp
     screen/Scale.h
+    screen/LangLetters.cpp
+    screen/LangLetters.h
     screen/Screen.cpp
     screen/Screen.h
     screen/Surface.cpp

@@ -40,6 +40,8 @@
 #include "Scale.h"
 #include "Screen.h"
 #include "U6IndexPlane.h"
+#include "LangFont.h"
+#include "LangLetters.h"
 #include "MapWindow.h"
 #include "Background.h"
 
@@ -61,6 +63,13 @@ Screen::Screen(Configuration *cfg)
  update_rects = NULL;
  shading_data = NULL;
  u6_plane = NULL;
+ large_font = NULL;
+ large_letters = NULL;
+ pointer_area.x = pointer_area.y = pointer_area.w = pointer_area.h = 0;
+ pointer_shape = pointer_under = NULL;
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+ sdlLetters = NULL;
+#endif
  scaler_index = 0;
  scale_factor = 2;
  fullscreen = false;
@@ -90,6 +99,11 @@ Screen::~Screen()
 {
  delete surface;
  delete u6_plane;
+ delete large_letters;
+ delete large_font;
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+ if(sdlLetters) SDL_DestroyTexture(sdlLetters);
+#endif
  if (update_rects) free(update_rects);
  if (shading_data) free(shading_data);
 
@@ -1474,6 +1488,71 @@ uint16 Screen::get_bpp()
  return surface->bits_per_pixel;
 }
 
+/* Plan 138: 16 x 16 letters over the 8 x 8 ones the screen has (LangLetters.h). Only where the window is at least twice as large and
+ * SDL enlarges the screen point by point: the other scalers mix a letter's strokes into the pixels around it. */
+bool Screen::use_large_letters(const std::string &filename)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+ if(large_letters || scaler || window_scale_w < 2 || window_scale_h < 2 || (surface->bits_per_pixel != 16 && surface->bits_per_pixel != 32))
+   return false;
+
+ large_font = new LangFont();
+ if(large_font->load(filename, 16))
+   sdlLetters = SDL_CreateTexture(sdlRenderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, width * 2, height * 2);
+ if(sdlLetters == NULL)
+   {
+    delete large_font;
+    large_font = NULL;
+    return false;
+   }
+ SDL_SetTextureBlendMode(sdlLetters, SDL_BLENDMODE_BLEND);
+ letters_picture.resize((size_t)width * height * 4);
+ large_letters = new LangLetters();
+ return true;
+#else
+ return false;
+#endif
+}
+
+static LangLetters::Pixels letter_pixels(const RenderSurface *surface)
+{
+ const LangLetters::Pixels p = { surface->pixels, (int)surface->pitch, surface->bits_per_pixel / 8, (int)surface->w, (int)surface->h };
+ return p;
+}
+
+void Screen::lang_letter_before(uint16 x, uint16 y)
+{
+ if(large_letters)
+   large_letters->before(letter_pixels(surface), x, y);
+}
+
+void Screen::lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y)
+{
+ const uint8 *large = large_letters ? large_font->glyph(cp) : NULL;
+ if(large)
+   large_letters->after(letter_pixels(surface), cp, small, large, x, y);
+}
+
+void Screen::note_pointer(const SDL_Rect *area, const unsigned char *shape, const unsigned char *under)
+{
+ pointer_area.w = 0;
+ if(area)
+   pointer_area = *area;
+ pointer_shape = shape;
+ pointer_under = under;
+}
+
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+void Screen::show_large_letters()
+{
+ const LangLetters::Pointer p = { pointer_area.x, pointer_area.y, pointer_area.w, pointer_area.h, pointer_shape, pointer_under };
+ if(!large_letters->compose(letter_pixels(surface), pointer_area.w && pointer_shape && pointer_under ? &p : NULL, &letters_picture[0]))
+   return;
+ if(SDL_UpdateTexture(sdlLetters, NULL, &letters_picture[0], width * 2 * 4) == 0)
+   SDL_RenderCopy(sdlRenderer, sdlLetters, NULL, NULL);
+}
+#endif
+
 void Screen::update()
 {
  if(scaler)
@@ -1490,6 +1569,7 @@ void Screen::update()
     SDL_UpdateTexture(sdlTexture, NULL, sdl_surface->pixels, sdl_surface->pitch);
     SDL_RenderClear(sdlRenderer);
     SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
+    if(large_letters) show_large_letters();
     SDL_RenderPresent(sdlRenderer);
 #else
     SDL_UpdateRect(sdl_surface,0,0,0,0);
@@ -1558,6 +1638,7 @@ void Screen::preformUpdate()
     SDL_UpdateTexture(sdlTexture, NULL, sdl_surface->pixels, sdl_surface->pitch);
     SDL_RenderClear(sdlRenderer);
     SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
+    if(large_letters) show_large_letters();
     SDL_RenderPresent(sdlRenderer);
 #else
     SDL_UpdateRects(sdl_surface,num_update_rects,update_rects);

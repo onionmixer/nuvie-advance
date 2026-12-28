@@ -25,7 +25,7 @@ static uint32 le32(const unsigned char *p)
  return p[0] | p[1] << 8 | p[2] << 16 | (uint32)p[3] << 24;
 }
 
-bool LangFont::load(const std::string &filename)
+bool LangFont::load(const std::string &filename, uint8 cell)
 {
  NuvieIOFileRead file;
 
@@ -37,10 +37,11 @@ bool LangFont::load(const std::string &filename)
  if(data == NULL)
    return false;
 
- // "NVLF", version 1, the count, the code points in order, the glyphs
- bool ok = size >= 12 && memcmp(data, "NVLF", 4) == 0 && le32(data + 4) == 1;
+ // "NVLF", version 1 (8 x 8) or 2 (16 x 16), the count, the code points in order, the glyphs
+ bytes = cell == 16 ? 32 : 8;
+ bool ok = size >= 12 && memcmp(data, "NVLF", 4) == 0 && le32(data + 4) == (uint32)cell / 8;
  const uint32 count = ok ? le32(data + 8) : 0;
- ok = ok && count <= 0x110000 && size == 12 + count * 12;
+ ok = ok && count <= 0x110000 && size == 12 + count * (4 + bytes);
  if(ok)
    {
     code_points.resize(count);
@@ -85,7 +86,7 @@ void LangFont::drawEdge(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 col
  screen->blit(x - 1 + cx, y - 1 + cy, buf + cy * 10 + cx, 8, 10 - cx, 10 - cy, 10, true, NULL);
 }
 
-bool LangFont::drawChar(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 color) const
+bool LangFont::drawChar(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 color, bool edged) const
 {
  const int n = find(cp);
  if(n < 0)
@@ -95,6 +96,10 @@ bool LangFont::drawChar(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 col
  for(int i = 0; i < 64; i++)
    buf[i] = glyphs[n * 8 + i / 8] & (0x80 >> (i % 8)) ? color : 0xff; // (0xff: transparent, as U6Font)
 
+ if(!edged)
+   screen->lang_letter_before(x, y);
  screen->blit(x, y, buf, 8, 8, 8, 8, true, NULL);
+ if(!edged)
+   screen->lang_letter_after(cp, &glyphs[n * 8], x, y);
  return true;
 }

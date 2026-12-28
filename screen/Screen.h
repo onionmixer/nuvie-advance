@@ -24,6 +24,7 @@
  *
  */
 #include <string>
+#include <vector>
 
 #include "SDL.h"
 
@@ -47,6 +48,16 @@ class Screen
  SDL_Renderer *sdlRenderer;
  SDL_Texture *sdlTexture;
  float window_scale_w = 1.0, window_scale_h = 1.0;
+#endif
+ // plan 138: the 16 x 16 letters of the language (none: English, a small window, another scaler than Point)
+ class LangFont *large_font;
+ class LangLetters *large_letters;
+ SDL_Rect pointer_area;                                 // the mouse pointer on the screen now (w 0: none)
+ const unsigned char *pointer_shape, *pointer_under;
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+ SDL_Texture *sdlLetters;
+ std::vector<uint32> letters_picture;
+ void show_large_letters();
 #endif
  ScalerRegistry		scaler_reg;		// Scaler Registry
  const ScalerStruct	*scaler;		// Scaler
@@ -133,6 +144,11 @@ class Screen
 
    uint8 get_ambient() { return shading_ambient; }
    void set_ambient( uint8 ambient ) { shading_ambient = ambient; }
+
+   bool use_large_letters(const std::string &filename); // plan 138
+   void lang_letter_before(uint16 x, uint16 y);
+   void lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y);
+   void note_pointer(const SDL_Rect *area, const unsigned char *shape, const unsigned char *under); // NULL: gone
 
    void update();
    void update(sint32 x, sint32 y, uint16 w, uint16 h);

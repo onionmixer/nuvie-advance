@@ -251,6 +251,8 @@ nuvie_SOURCES = \
 	screen/Scale.cpp \
 	screen/Scale.h \
 	screen/Scale.inl \
+	screen/LangLetters.cpp \
+	screen/LangLetters.h \
 	screen/Screen.cpp \
 	screen/Screen.h \
 	screen/Surface.cpp \

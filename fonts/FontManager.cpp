@@ -138,7 +138,15 @@ void FontManager::initLangFont()
     DEBUG(0,LEVEL_ERROR,"no font for the language: %s\n", path.c_str());
     delete lang_font;
     lang_font = NULL;
+    return;
    }
+
+ // plan 138: font16.dat, the same characters 16 x 16, for a window at least twice as large
+ bool large = true;
+ config->value("config/video/large_letters", large, true);
+ build_path(dir, "font16.dat", path);
+ if(large && file_exists(path.c_str()))
+    Game::get_game()->get_screen()->use_large_letters(path);
 }
 
 bool FontManager::initWOU(std::string filename)

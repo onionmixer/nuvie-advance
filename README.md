@@ -75,7 +75,7 @@ Ultima VI를 원본에 더 가깝게, 그리고 한국어로 즐길 수 있게 �
 ## Licences
 
 * Nuvie and the changes made here: GNU General Public License, version 2 or later ([COPYING](COPYING)). Nuvie's authors: [AUTHORS](AUTHORS).
-* The Korean font is made from [Galmuri](https://github.com/quiple/galmuri): SIL Open Font License 1.1 ([licence](data/lang/ko/LICENSE.txt)).
+* The Korean fonts are made from [Galmuri](https://github.com/quiple/galmuri) (8 x 8) and [Neo둥근모](https://github.com/neodgm/neodgm) (16 x 16): SIL Open Font License 1.1 ([licence](data/lang/ko/LICENSE.txt)).
 * [libhangul](https://github.com/libhangul/libhangul): GNU LGPL 2.1 or later ([licence](input/libhangul/COPYING)).
 
 Ultima is a trademark of its owner. This project is not connected with the owner or with the authors of Nuvie.

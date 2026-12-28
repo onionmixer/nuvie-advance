@@ -93,8 +93,9 @@ uint16 Font::drawUtf8(Screen *screen, const std::string &str, uint16 x, uint16 y
  uint16 len = 0;
  uint32 cp;
  uint8 edge;
+ const bool edged = lang_font && get_edge(&color, &edge);
 
- if(lang_font && get_edge(&color, &edge)) // (all the edges first: a letter's edge does not cover its neighbour's strokes)
+ if(edged) // (all the edges first: a letter's edge does not cover its neighbour's strokes)
     for(size_t i = 0; i < str.length();)
       {
        i += LangText::next(str, i, cp);
@@ -107,7 +108,7 @@ uint16 Font::drawUtf8(Screen *screen, const std::string &str, uint16 x, uint16 y
  for(size_t i = 0; i < str.length();)
    {
     i += LangText::next(str, i, cp);
-    if(cp >= 0x80 && lang_font && lang_font->drawChar(screen, cp, x + len, y, color))
+    if(cp >= 0x80 && lang_font && lang_font->drawChar(screen, cp, x + len, y, color, edged))
        len += 8;
     else
        len += drawChar(screen, get_char_num(cp < 0x80 ? cp : '?'), x + len, y, color);
