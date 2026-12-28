@@ -1,0 +1,1037 @@
+# Made by tools/lang/engine_texts.py build (plan 136). See fonts/LangEngine.h
+P Look-	살펴보기-
+P Talk-	대화-
+P Use-	사용-
+P Get-	줍기-
+P Move-	옮기기-
+P Drop-	내려놓기-
+P Cast-	주문-
+P Attack-	공격-
+P Ready-	장비-
+P Unready-	장비 해제-
+P Ready-{o}	장비-{o}
+P Unready-{o}	장비 해제-{o}
+P Rest	휴식
+P Attack with {o}-	{o}\2{으로|로} 공격-
+P Attack with bare hands-	맨손으로 공격-
+P Attack with ship cannons-	함포로 공격-
+E Save game?	게임을 저장할까?
+E Restore game?	게임을 불러올까?
+E Exit to DOS?	게임을 끝낼까?
+P {o}	{o}
+P {a}	{a}
+P {d}	{d}
+P .	.
+P {n}	{n}
+E {o}.	{o}.
+E {a}.	{a}.
+E {d}.	{d}.
+P nothing	없음
+E nothing.	없음.
+E nothing!	없음!
+E nobody	아무도 없음
+E nobody.	아무도 없음.
+E nowhere	없음
+E nowhere.	없음.
+E what?	뭐라고?
+E yourself.	자기 자신.
+E pass.	차례를 넘긴다.
+E none	없음
+E darkness.	어둠.
+E To {d}.	옮길 곳: {d}.
+P To	옮길 곳:
+E to {d}.	{d}\2{으로|로}.
+P into	(담기)
+P out of	(꺼내기)
+P torch	횃불
+E Thou dost see {o}.	{o}\1{이|가} 보인다.
+E Thou dost see nothing.	아무것도 보이지 않는다.
+E Thou dost see darkness.	어둠만 보인다.
+P Thou dost see {o}	{o}\1{이|가} 보인다
+P Thou dost see {a}	{a}\1{이|가} 보인다
+P . It weighs {n} stones	. 무게는 {n}스톤
+P . They weigh {n} stones	. 무게는 {n}스톤
+P , can do {n} point of damage	, 공격력은 {n}
+P , can do {n} points of damage	, 공격력은 {n}
+P :	:
+P . It can do {n} point of damage	. 공격력은 {n}
+P . It can do {n} points of damage	. 공격력은 {n}
+P and can do {n} point of damage	그리고 공격력은 {n}
+P and can do {n} points of damage	그리고 공격력은 {n}
+P and can absorb {n} point of damage	그리고 방어력은 {n}
+P and can absorb {n} points of damage	그리고 방어력은 {n}
+E Searching here, you find {o}.	이곳을 뒤져 보니 {o}\1{이|가} 나왔다.
+E Searching here, you find nothing.	이곳을 뒤져 보니 아무것도 없다.
+P Searching here, you find {o}	이곳을 뒤져 보니 {o}\1{이|가} 나왔다
+P Searching here, you find	이곳을 뒤져 보니
+E {a} grazed.	{a}\1{이|가} 살짝 긁혔다.
+E {a} grazed!	{a}\1{이|가} 살짝 긁혔다!
+E {a} heavily wounded.	{a}\1{이|가} 큰 상처를 입었다.
+E {a} lightly wounded.	{a}\1{이|가} 가벼운 상처를 입었다.
+E {a} barely wounded.	{a}\1{이|가} 아주 가벼운 상처를 입었다.
+E {a} critical!	{a}\1{이|가} 위독하다!
+E {a} killed!	{a}\1{이|가} 죽었다!
+E {a} poisoned!	{a}\1{이|가} 중독되었다!
+E {a} dragged under!	{a}\1{이|가} 땅속으로 끌려갔다!
+E {a} is stuck in a web!	{a}\1{이|가} 거미줄에 걸렸다!
+E {a} has been robbed!	{a}\1{이|가} 도둑맞았다!
+E {a} interferes!	{a}\1{이|가} 끼어든다!
+E {a} yells for help!	{a}\1{이|가} 도와 달라고 외친다!
+E {a} regurgitated!	{a}\1{이|가} 뱉어져 나왔다!
+E {a} is charmed.	{a}\1{이|가} 매혹되었다.
+E {a} is paralyzed.	{a}\1{이|가} 마비되었다.
+E {a}:\nARGH!	{a}:\n으아악!
+E A slug dissolves {a}'s {o}!	민달팽이가 {a}의 {o}\1{을|를} 녹인다!
+E A {o} has vanished!	{o}\1{이|가} 사라졌다!
+E Hull Strength: {n}%	선체 내구력: {n}%
+E {a} fails to respond.	{a}\1{이|가} 응답하지 않는다.
+E {a} has healed.	{a}\1{이|가} 회복했다.
+E {a} has food.	{a}\1{은|는} 음식이 있다.
+E {a} has no food.	{a}\1{은|는} 음식이 없다.
+E {a} plays a tune.	{a}\1{이|가} 한 곡 연주한다.
+E {a} stands guard while the party rests.	일행이 쉬는 동안 {a}\1{이|가} 보초를 선다.
+E loading quick save {n}	빠른 저장 {n} 불러오는 중
+E saving quick save {n}	빠른 저장 {n} 저장하는 중
+E {s} not found!	{s} 파일을 찾을 수 없다!
+P How many hours?	몇 시간?
+P Who will guard?	누가 보초를 서는가?
+E -Not while in Combat!	-전투 중에는 안 된다!
+E -Can not be repaired!	-수리할 수 없다!
+E -Only in the wilderness!	-야외에서만 된다!
+E -Not while foes are near!	-적이 가까이 있으면 안 된다!
+E -Not while others are near!	-다른 이가 가까이 있으면 안 된다!
+E -Not in solo mode!	-단독 모드에서는 안 된다!
+E -Not enough room!	-자리가 모자란다!
+E -Dismount first!	-먼저 말에서 내려야 한다!
+E {o} is lit.	{o}에 불을 붙였다.
+E {o} is doused.	{o}의 불을 껐다.
+E {o} broken!	{o}\1{이|가} 부서졌다!
+P On {a}	대상: {a}
+P On {o}	대상: {o}
+P On	대상:
+P With {s}	주문: {s}
+P With	주문:
+E The time is {s}	지금 시각은 {s}
+E Shamino says, "This is the dungeon {s}."	샤미노가 말한다. "여긴 {s} 던전이야."
+E Shamino says, "This is the shrine of {s}."	샤미노가 말한다. "여긴 {s}의 성소야."
+E Shamino says, "This is the {s}."	샤미노가 말한다. "여긴 {s}\1{이야|야}."
+E Shamino says, "I hear something to the {d}!"	샤미노가 말한다. "{d}에서 무슨 소리가 들려!"
+E Shamino says, "I hear something to the nowhere!"	샤미노가 말한다. "어딘가에서 무슨 소리가 들려!"
+P You got food	음식을 얻었다
+E You got food, but you can't carry it.	음식을 얻었지만, 들고 갈 수 없다.
+E Switch the lever, can't close the portcullis.	레버를 당겼지만, 내리닫이 쇠창살을 닫을 수 없다.
+E Operate the switch, can't close the portcullis.	스위치를 조작했지만, 내리닫이 쇠창살을 닫을 수 없다.
+P Make a wish?	소원을 빌겠는가?
+P Wish for:	소원:
+P Mantra:	만트라:
+E Enter degrees followed by N, S, E or W.\n\nAt latitude=	각도를 쓰고 뒤에 N, S, E, W 가운데 하나를 붙인다.\n\n위도=
+P longitude=	경도=
+E "Thou art not upon a Sacred Quest!\nPassage denied!"	"그대는 신성한 탐험에 나선 이가 아니로다!\n지나갈 수 없다!"
+E Create {n} food.	음식 {n}개를 만들었다.
+E It's an awaken potion.	깨어나는 물약이다.
+E It's a cure potion.	해독 물약이다.
+E It's a heal potion.	치료 물약이다.
+E It's a poison potion.	독 물약이다.
+E It's a sleep potion.	수면 물약이다.
+E It's a protection potion.	보호 물약이다.
+E It's an invisibility potion.	투명 물약이다.
+E It's an xray vision potion.	투시 물약이다.
+E It's an unknown potion.	알 수 없는 물약이다.
+E It shows a charge of {s}.	{s} 주문이 충전되어 있다.
+P On whom:	누구에게:
+P On what:	무엇에:
+P With:	넣을 주문:
+P Which object:	어느 물건:
+P Location:	위치:
+P location:	위치:
+P Direction:	방향:
+P Direction-	방향-
+P Where:	어디에:
+P Where?	어디에?
+P How many?	몇 개?
+P To phase	이동할 달의 위상:
+E mandrake root	맨드레이크 뿌리
+E nightshade	밤그늘 버섯
+E black pearl	흑진주
+E blood moss	핏빛 이끼
+E spider silk	거미줄
+E garlic	마늘
+E ginseng	인삼
+E sulfurous ash	유황 재
+E "Thou art under arrest!"\n\n"Wilt thou come quietly?"\n\n:	"그대를 체포한다!"\n\n"순순히 따라오겠는가?"\n\n:
+E es\n\nThe guard strikes thee unconscious!\n\nThou dost awaken to...	es\n\n경비병이 당신을 때려 기절시킨다!\n\n당신이 깨어난 곳은...
+E o\n\n"Then defend thyself, rogue!"	o\n\n"그렇다면 네 몸을 지켜 보아라, 악당아!"
+D North	북쪽
+D Northeast	북동쪽
+D East	동쪽
+D Southeast	남동쪽
+D South	남쪽
+D Southwest	남서쪽
+D West	서쪽
+D Northwest	북서쪽
+W Deceit	디시트
+W Despise	디스파이즈
+W Destard	데스타드
+W Wrong	롱
+W Covetous	커버터스
+W Shame	셰임
+W Hythloth	히슬로스
+W GSA	GSA
+W Control	통제
+W Passion	열정
+W Diligence	근면
+W Tomb of Kings	왕들의 무덤
+W Ant Mound	개미굴
+W Swamp Cave	늪 동굴
+W Spider Cave	거미 동굴
+W Cyclops Cave	사이클롭스 동굴
+W Heftimus Cave	헤프티머스 동굴
+W Heroes' Hole	영웅들의 구덩이
+W Pirate Cave	해적 동굴
+W Buccaneer's Cave	버커니어스 동굴
+O a secret door	비밀 문
+O statue	조각상
+O horse	말
+O cloak	망토
+W COMMAND	지휘
+W FRONT	전방
+W REAR	후방
+W FLANK	측면
+W BERSERK	광폭
+W RETREAT	후퇴
+W ASSAULT	돌격
+W N	북
+W NE	북동
+W E	동
+W SE	남동
+W S	남
+W SW	남서
+W W	서
+W NW	북서
+W C	무풍
+W E:	장:
+W I:	짐:
+W STR:	힘:
+W DEX:	민첩:
+W INT:	지능:
+W Magic	마력
+W Health	체력
+W Lev/Exp	레벨/경험
+W Wind:	바람:
+X count	{o} {n}{u}
+X unit	개
+X list	, 
+E Ship broke!	배가 부서졌다!
+E The door is blown up!	문이 폭파되었다!
+E It broke!	부서졌다!
+E The Codex has vanished!	경전이 사라졌다!
+E Talking to yourself?	혼잣말을 하는가?
+E Not on screen.	화면에 보이지 않는다.
+E Not in solo mode.	단독 모드에서는 안 된다.
+E You hear a deep moan.	깊은 신음 소리가 들린다.
+E No response	대답이 없다
+E Funny, no response.	이상하게도 대답이 없다.
+E Can't reach it.	손이 닿지 않는다.
+E Out of range!	너무 멀다!
+E Not while aboard ship!	배에 탄 동안에는 안 된다!
+E Not usable	사용할 수 없다
+E Not now!	지금은 안 된다!
+E Must be in your hand.	손에 들고 있어야 한다.
+E Can't reach it	손이 닿지 않는다
+E Blocked.	막혔다.
+E An item can't be placed inside itself!	물건을 그 물건 안에 넣을 수는 없다!
+E You can't do that!	그렇게 할 수 없다!
+E How can a container go into itself!	담는 물건을 어떻게 자기 안에 넣겠는가!
+E not a container	물건을 담는 것이 아니다
+E Only moonstones can go into the vortex cube.	소용돌이 큐브에는 월석만 넣을 수 있다.
+E The spellbook already has this spell.	주문서에 이미 있는 주문이다.
+E Only spells can go into the spellbook.	주문서에는 주문만 넣을 수 있다.
+E Not possible!	불가능하다!
+E Not possible	불가능하다
+E Failed.	실패했다.
+E Blocked	막혔다
+E Failed	실패
+E This person is not around!	이 사람은 근처에 없다!
+E Magical energy prevents you from removing the amulet.	마법의 힘 때문에 부적을 벗을 수 없다.
+E Only within the party!	일행끼리만 된다!
+E Can't carry!	들 수 없다!
+E Can't move to another person's bag.	다른 사람의 자루로는 옮길 수 없다.
+E It's too big to fit inside a container.	너무 커서 안에 들어가지 않는다.
+E You have to unready it first.	먼저 장비를 해제해야 한다.
+E Spells are not suppose to be taken out from the Spellbook.	주문은 주문서에서 꺼내는 것이 아니다.
+E The total is too heavy.	모두 합치면 너무 무겁다.
+E No free hand	빈손이 없다
+E "Stop Thief!!!"	"도둑 잡아라!!!"
+E Stealing!!!	도둑질!!!
+E Not in combat mode!	전투 모드에서는 안 된다!
+E Solo mode	단독 모드
+E Party mode	일행 모드
+E Not everyone is here.	모두 모이지 않았다.
+E Not in solo mode!	단독 모드에서는 안 된다!
+E Not while using control cheat!	조종 치트를 쓰는 동안에는 안 된다!
+E Begin combat!	전투 시작!
+E Break off combat!	전투 중단!
+E Too heavy!	너무 무겁다!
+E Can't be readied!	장비할 수 없다!
+E No place to put!	둘 자리가 없다!
+E A torch burned out.	횃불이 다 탔다.
+E It's locked.	잠겨 있다.
+E Not while aboard balloon!	열기구에 탄 동안에는 안 된다!
+P yourself	자기 자신
+E Blocked!	막혔다!
+E You must first create or transfer a character.	먼저 캐릭터를 만들거나 옮겨 와야 한다.
+E No spellbook is readied.	주문서를 들고 있지 않다.
+E No magic at this time!	지금은 마법을 쓸 수 없다!
+E No spells in the spellbook!	주문서에 주문이 없다!
+E That spell is not in thy spellbook!	그 주문은 당신의 주문서에 없다!
+E Your level is not high enough.	레벨이 모자란다.
+E Not enough magic points.	마력이 모자란다.
+E No Reagents.	시약이 모자란다.
+E Ingredients:	재료:
+E None	없음
+E Out of range	너무 멀다
+P you say:	당신의 말:
+E Not while foes are near!	적이 가까이 있으면 안 된다!
+E Hic!	딸꾹!
+E Thou canst not move without wind!	바람이 없으면 움직일 수 없다!
+E Mealtime!	식사 시간이다!
+E You hear something!	무슨 소리가 들린다!
+E You hear something.	무슨 소리가 들린다.
+E Rear horse???	말 뒷부분은???
+E No room!	자리가 없다!
+E Slime divides!	슬라임이 갈라진다!
+E Out of arrows!	화살이 떨어졌다!
+E Out of bolts!	볼트가 떨어졌다!
+E Wisp teleports!	도깨비불이 순간이동한다!
+E Thy sword hath shattered!	당신의 검이 산산조각 났다!
+E A wand has vanished!	마법봉이 사라졌다!
+E Not possible.	불가능하다.
+E Acid!	산성 액체!
+E Poison!	독!
+E Bomb!	폭탄!
+E Gas!	가스!
+E An unending darkness engulfs thee...	끝없는 어둠이 당신을 집어삼킨다...
+E A voice in the darkness intones, "KAL LOR!"	어둠 속에서 목소리가 읊조린다. "KAL LOR!"
+E PRIVATE PROPERTY	주인 있는 물건
+E No effect	효과 없음
+E Not now	지금은 안 된다
+E Powder lit!	화약에 불이 붙었다!
+E Pass!	차례를 넘긴다!
+E potion.	물약.
+E It's magical.	마법이 깃들어 있다.
+E It's not magical.	마법이 깃들어 있지 않다.
+E It's trapped.	함정이 있다.
+E No trap	함정 없음
+E Not Possible	불가능하다
+E unlocked!	잠금이 풀렸다!
+E Can't (Un)lock an opened door	열린 문은 잠그거나 풀 수 없다
+E magically locked!	마법으로 잠겼다!
+E Done	끝났다
+E Success	성공
+E It's full	가득 찼다
+E No foes.	적이 없다.
+E The corpse is too old!	시체가 너무 오래되었다!
+E Hostile daemon summoned.	적대적인 악마가 소환되었다.
+E out of range	너무 멀다
+E Load game!	게임 불러오기!
+E Sound on	소리 켬
+E Sound off	소리 끔
+E Version 4.5	버전 4.5
+E Can't save while using control cheat	조종 치트를 쓰는 동안에는 저장할 수 없다
+E Help on!	도움말 켬!
+E Help off!	도움말 끔!
+E closed!	닫혔다!
+E opened!	열렸다!
+E locked!	잠겼다!
+E locked	잠겨 있다
+E Tangle vine killed!	뒤엉킨 덩굴이 죽었다!
+E Game Loaded	게임을 불러왔다
+E Game Saved	게임을 저장했다
+E Can't save. You killed everyone!	저장할 수 없다. 당신이 모두를 죽였다!
+E failed!	실패!
+E magically locked	마법으로 잠겨 있다
+E unlocked	잠금이 풀렸다
+E Open the passthrough.	쪽문을 연다.
+E Close the passthrough.	쪽문을 닫는다.
+E Switch the lever, you hear a noise.	레버를 당기자, 무슨 소리가 들린다.
+E Switch the lever, strange, nothing happened.	레버를 당겼지만, 이상하게도 아무 일도 없다.
+E Operate the switch, you hear a noise.	스위치를 조작하자, 무슨 소리가 들린다.
+E Operate the switch, strange, nothing happened.	스위치를 조작했지만, 이상하게도 아무 일도 없다.
+E Wrong mantra!	만트라가 틀렸다!
+E None generated!	아무것도 나타나지 않았다!
+E Silver snakes are generated!	은빛 뱀들이 나타났다!
+E No correspondent drawbridge	연결된 도개교가 없다
+E Strange, nothing happened.	이상하게도 아무 일도 없다.
+E Close the drawbridge.	도개교를 올린다.
+E Open the drawbridge.	도개교를 내린다.
+E Can't close the drawbridge.	도개교를 올릴 수 없다.
+E Can't open the drawbridge.	도개교를 내릴 수 없다.
+E Cannot be buried here!	이곳에는 묻을 수 없다!
+E buried.	묻었다.
+E You can't figure out how to use it.	어떻게 쓰는 것인지 알 수 없다.
+E a red moon gate appears.	붉은 문게이트가 나타난다.
+E You need to stand next to water.	물 옆에 서야 한다.
+E Didn't get a fish.	물고기를 잡지 못했다.
+E Got it, but can't carry it.	잡았지만, 들고 갈 수 없다.
+E Got it!	잡았다!
+E Not readied.	장비하고 있지 않다.
+E You dig a hole.	구덩이를 판다.
+E You find a water fountain.	샘을 찾았다.
+E You find a gold nugget.	금덩이를 찾았다.
+E Squeak!	삑삑!
+E You drink it.	마셨다.
+E You eat the food.	음식을 먹었다.
+E Key broke.	열쇠가 부러졌다.
+E Only next to land.	육지 옆에서만 된다.
+E A deed is required.	증서가 있어야 한다.
+E Ship not usable	사용할 수 없는 배다
+E Missing a mammoth silk bag.	거대한 비단 자루가 없다.
+E Missing a balloon basket.	열기구 바구니가 없다.
+E Missing a cauldron.	가마솥이 없다.
+E Missing a rope.	밧줄이 없다.
+E Done!	다 됐다!
+E You need a bucket.	양동이가 있어야 한다.
+E You need some milk.	우유가 있어야 한다.
+E You need a honey jar.	꿀단지가 있어야 한다.
+E The bucket of water is too heavy for you.	물 양동이가 너무 무거워 들 수 없다.
+E The bucket of milk is too heavy for you.	우유 양동이가 너무 무거워 들 수 없다.
+E Sherry says: "Eeek!!! I'm afraid of horses!"	셰리가 말한다. "꺄악!!! 난 말이 무서워!"
+E BehLem says: "Horses are for food!"	베 렘이 말한다. "말은 먹는 것임!"
+E You're already on a horse!	이미 말을 타고 있다!
+E Not boardable!	탈 수 없다!
+E You feel a breeze.	산들바람이 느껴진다.
+E You must be in party mode to enter.	들어가려면 일행 모드여야 한다.
+E You forgot the Orb of the Moons!	달의 오브를 잊고 왔다!
+E Fire!	발사!
+E No free hand to hold the torch.	횃불을 들 빈손이 없다.
+E Torch is lit.	횃불에 불을 붙였다.
+E You study the scroll!	두루마리를 공부한다!
+E Out of range.	너무 멀다.
+E blocked	막혔다
+M Audio:	오디오:
+M Enable music:	음악 사용:
+M Enable sfx:	효과음 사용:
+M Enable speech:	음성 사용:
+M Music volume:	음악 음량:
+M Combat changes music:	전투 때 음악 바꾸기:
+M Vehicle changes music:	탈것에 타면 음악 바꾸기:
+M Conversations stop music:	대화할 때 음악 멈추기:
+M Stop music on group change:	음악 종류가 바뀌면 멈추기:
+M Sfx volume:	효과음 음량:
+M Scaler:	확대 필터:
+M Scale:	확대 배율:
+M Fullscreen:	전체 화면:
+M Non-square pixels:	직사각형 픽셀:
+M Show roofs:	지붕 표시:
+M Use new actor dolls:	장비 창에 새 인물 그림 사용:
+M Use lighting data from map tiles:	지도 타일의 조명 정보 사용:
+M The following require a restart:	아래는 다시 시작해야 적용된다:
+M Lighting mode:	조명 방식:
+M Use custom actor tiles:	사용자 인물 타일 사용:
+M Old video graphics:	옛 그래픽 방식:
+M Game style:	게임 화면 방식:
+M Party formation:	일행 대형:
+M Look shows private property:	살펴볼 때 주인 있는 물건 표시:
+M Use text gump:	글 창 사용:
+M Converse gump has solid bg:	대화 창 배경 채우기:
+M Converse gump:	대화 창:
+M Startup game:	시작할 게임:
+M Skip intro:	도입부 건너뛰기:
+M Show console:	콘솔 표시:
+M Use original cursors:	원본 커서 사용:
+M Interface:	조작 범위:
+M Dragging enabled:	끌어 옮기기 사용:
+M Direction selects target:	방향으로 대상 고르기:
+M Look on left_click:	왼쪽 클릭으로 살펴보기:
+M Walk with left button:	왼쪽 단추로 걷기:
+M Enable doubleclick:	두 번 클릭 사용:
+M Allow free balloon movement:	열기구 자유 이동 허용:
+M Doubleclick opens containers:	두 번 클릭으로 보관함 열기:
+M Use new command bar:	새 명령 막대 사용:
+M Party view targeting:	일행 창에서 대상 고르기:
+M Enable joystick:	조이스틱 사용:
+M Repeat when held:	누르고 있으면 반복:
+M Axes pair 1:	축 쌍 1:
+M Axes pair 2:	축 쌍 2:
+M Axes pair 3:	축 쌍 3:
+M Axes pair 4:	축 쌍 4:
+M Load/Save Game	불러오기/저장
+M Video Options	화면 설정
+M Audio Options	소리 설정
+M Input Options	입력 설정
+M Joystick Options	조이스틱 설정
+M Gameplay Options	게임 설정
+M Cheats	치트
+M Back to Game	게임으로 돌아가기
+M Quit	끝내기
+M no	아니오
+M yes	예
+M Disabled	사용 안 함
+M Enabled	사용
+M none	없음
+M smooth	부드럽게
+M original	원본
+M default	기본값
+M 2x only	2배만
+M Cancel	취소
+M Save	저장
+M Load	불러오기
+M Yes	예
+M No	아니오
+M original style	원본 방식
+M new style	새 방식
+M original+	원본+
+M original+ full map	원본+ 전체 지도
+M CGA	CGA
+M EGA	EGA
+M Normal	보통
+M U7 like	U7처럼
+M ignores obstacles	장애물 무시
+M standard	표준
+M column	종대
+M row	횡대
+M delta	삼각
+M Default	기본값
+M U7 Style	U7 방식
+M WOU Style	WOU 방식
+M Menu Select	메뉴에서 선택
+M Ultima VI	울티마 VI
+M Savage Empire	새비지 엠파이어
+M Martian Dreams	마션 드림스
+M Joystick 0	조이스틱 0
+M Joystick 1	조이스틱 1
+M Joystick 2	조이스틱 2
+M joystick 3	조이스틱 3
+M auto detect	자동 감지
+M axes pair 1	축 쌍 1
+M hat	햇 스위치
+M Do you want to Quit	끝내시겠습니까
+M Day:	날짜:
+M Lvl:	레벨:
+M XP:	경험:
+M save	번 저장
+M saves	번 저장
+M Audio enabled	소리 켬
+M Audio disabled	소리 끔
+M Music enabled	음악 켬
+M Music disabled	음악 끔
+M Sfx enabled	효과음 켬
+M Sfx disabled	효과음 끔
+M Couldn't toggle fullscreen	전체 화면 전환 실패
+M Attack	공격
+M Cast	주문
+M Talk	대화
+M Look	살펴보기
+M Get	줍기
+M Drop	내려놓기
+M Move	옮기기
+M Use	사용
+M Rest	휴식
+M Combat mode	전투 모드
+M Load/Save	불러오기/저장
+M Quick save	빠른 저장
+M Quick load	빠른 불러오기
+N 0	빈 곳
+N 1	풀밭
+N 63	풀밭
+N 4	늪
+N 5	관목
+N 78	관목
+N 7	덤불
+N 15	물
+N 47	물가
+N 51	나무
+N 71	나무
+N 72	말라 죽은 나무
+N 77	잡목
+N 95	땅
+N 111	땅
+N 540	땅
+N 107	둑
+N 124	산
+N 139	눈 덮인 봉우리
+N 187	벽
+N 207	벽
+N 271	벽
+N 188	밭
+N 191	농작물
+N 195	화살 구멍
+N 197	창문
+N 205	창문
+N 199	성가퀴
+N 216	바닥
+N 220	바닥
+N 543	바닥
+N 1158	바닥
+N 217	젖은 땅
+N 218	웅덩이
+N 219	연못
+N 1183	연못
+N 223	용암
+N 239	피라미드
+N 251	흙벽
+N 254	영계의 공허
+N 347	광원
+N 1021	광원
+N 351	역장
+N 562	역장
+N 363	월석
+N 399	월석
+N 591	월석
+N 398	투석구 돌
+N 512	가죽 투구
+N 513	사슬 두건
+N 514	철 투구
+N 515	가시 투구
+N 516	날개 투구
+N 517	놋쇠 투구
+N 518	가고일 투구
+N 519	마법 투구
+N 520	나무 방패
+N 521	휜 방패
+N 522	날개 방패
+N 523	연 모양 방패
+N 524	가시 방패
+N 525	검은 방패
+N 526	문짝 방패
+N 527	마법 방패
+N 528	천 갑옷|벌
+N 529	가죽 갑옷|벌
+N 530	고리 갑옷|벌
+N 531	비늘 갑옷|벌
+N 532	사슬 갑옷|벌
+N 533	판금 갑옷|벌
+N 534	마법 갑옷|벌
+N 535	가시 목걸이
+N 536	조합 허리띠
+N 537	가고일 허리띠
+N 538	가죽 장화|켤레
+N 539	늪 장화|켤레
+N 544	투석구
+N 545	곤봉
+N 546	망고슈
+N 547	창|자루
+N 548	투척 도끼|자루
+N 549	단검|자루
+N 550	철퇴
+N 551	모닝스타
+N 552	활
+N 553	십자궁
+N 554	검|자루
+N 555	양손 망치|자루
+N 556	양손 도끼|자루
+N 557	양손 검|자루
+N 558	미늘창|자루
+N 559	유리 검|자루
+N 560	부메랑
+N 561	삼중 십자궁
+N 563	마법사의 눈
+N 564	거미집
+N 565	마법 활
+N 566	화살|발
+N 567	볼트|발
+N 568	주문서|권
+N 569	주문
+N 570	경전
+N 571	예언의 책
+N 572	원의 책
+N 573	소용돌이 큐브
+N 574	자물쇠 따개
+N 575	열쇠
+N 576	흑진주|알
+N 577	핏빛 이끼|줌
+N 578	마늘|통
+N 579	인삼|뿌리
+N 580	맨드레이크 뿌리
+N 581	밤그늘 버섯|송이
+N 582	거미줄|가닥
+N 583	유황 재|줌
+N 592	앙크 부적
+N 593	뱀 부적
+N 594	복종의 부적
+N 595	보석
+N 596	지팡이
+N 597	번개 마법봉
+N 598	화염 마법봉
+N 599	폭풍 망토
+N 600	반지
+N 601	기름|병
+N 602	붉은 문
+N 605	문게이트
+N 606	의사봉
+N 607	달의 오브
+N 608	금화|냥
+N 609	금덩이
+N 610	횃불|자루
+N 611	불붙은 횃불|자루
+N 612	주 일렘|주머니
+N 613	은빛 뱀의 독|병
+N 614	육분의
+N 615	물레
+N 616	포도|송이
+N 617	버터
+N 618	가고일어 어휘집
+N 619	열린 상자
+N 620	상자
+N 621	잠긴 상자
+N 622	마법으로 잠긴 상자
+N 623	배낭
+N 624	큰 낫|자루
+N 625	쇠스랑|자루
+N 626	갈퀴|자루
+N 627	곡괭이|자루
+N 628	삽|자루
+N 629	괭이|자루
+N 630	나무 사다리
+N 631	멍에
+N 632	화덕 주걱
+N 633	밀대
+N 634	주걱
+N 635	국자
+N 636	구이판
+N 637	큰 식칼|자루
+N 639	칼|자루
+N 640	포도주|병
+N 641	벌꿀술|병
+N 642	맥주|병
+N 643	포도주 잔
+N 644	접시
+N 645	머그잔
+N 646	은식기
+N 647	양초|자루
+N 648	불붙은 양초|자루
+N 650	거울
+N 651	깨진 거울
+N 652	튜닉|벌
+N 653	옷걸이
+N 654	드레스|벌
+N 655	프라이팬
+N 656	빵|덩이
+N 657	고기|점
+N 658	롤빵
+N 659	케이크
+N 660	치즈
+N 661	햄
+N 663	말 사체
+N 664	말고기
+N 668	꼬챙이
+N 669	바지|벌
+N 670	화분
+N 671	꽃
+N 673	벽걸이 판
+N 675	장식용 검
+N 677	장식용 방패
+N 679	그림
+N 681	태피스트리
+N 683	가지 촛대
+N 685	잠자는 사람
+N 687	가마솥
+N 688	배 증서
+N 689	잉크병
+N 690	책|권
+N 691	두루마리
+N 692	팬파이프
+N 693	망원경
+N 694	수정 구슬
+N 695	하프시코드
+N 696	하프
+N 697	류트
+N 699	시계
+N 700	작은 탁자
+N 701	물병
+N 703	난로
+N 715	침대
+N 719	벽난로
+N 721	석순
+N 722	곡물 자루
+N 723	밀가루 자루
+N 727	유해
+N 728	고무 오리
+N 729	유골함
+N 730	분기공
+N 731	쇠가시
+N 732	덫
+N 734	스위치
+N 735	전기장
+N 739	서랍장
+N 741	책상
+N 742	양동이
+N 743	물 양동이
+N 744	우유 양동이
+N 745	버터 교유기
+N 746	벌통
+N 747	꿀단지
+N 748	꿀이 든 단지
+N 751	천
+N 752	열린 통
+N 753	밀봉된 통
+N 754	항아리
+N 755	자루
+N 756	술통
+N 757	양모 꾸러미
+N 758	바구니
+N 759	열린 나무 상자
+N 760	나무 상자
+N 762	작은 항아리
+N 763	우유병
+N 767	밀
+N 771	양조통
+N 775	포도주 통
+N 779	재단대
+N 783	베틀
+N 787	화덕 덮개
+N 791	불
+N 792	편자
+N 793	집게
+N 794	망치
+N 795	물통
+N 796	화로
+N 797	타오르는 화로
+N 799	성스러운 화로
+N 801	막대
+N 802	갈고리
+N 803	생고기
+N 804	갈비
+N 805	죽은 동물
+N 806	부채
+N 808	쥐구멍
+N 812	포도 압착기
+N 815	마구간
+N 827	책장
+N 828	모루
+N 829	풀무
+N 830	화덕
+N 831	깃발
+N 835	대포
+N 836	포탄
+N 837	화약통
+N 838	불붙은 화약통
+N 843	발받침대
+N 844	실타래
+N 845	비단 실타래
+N 847	삼각기
+N 850	탁자
+N 853	탁자
+N 866	탁자
+N 869	탁자
+N 882	탁자
+N 972	탁자
+N 851	그림자
+N 854	그림자
+N 867	그림자
+N 870	그림자
+N 884	그림자
+N 897	그림자
+N 899	그림자
+N 855	타구
+N 859	우물
+N 860	분수
+N 861	해시계
+N 863	종
+N 871	비단 천
+N 872	정직의 룬
+N 873	동정의 룬
+N 874	용맹의 룬
+N 875	정의의 룬
+N 876	희생의 룬
+N 877	명예의 룬
+N 878	영성의 룬
+N 879	겸양의 룬
+N 888	의자
+N 890	모닥불
+N 891	십자가
+N 892	묘비
+N 893	보호의 반지
+N 894	재생의 반지
+N 895	투명 반지
+N 896	탁자 다리
+N 898	탁자 다리
+N 901	형틀
+N 903	형틀에 묶인 사람
+N 904	낚싯대
+N 905	물고기
+N 906	무덤
+N 911	단두대
+N 913	레버
+N 922	도개교
+N 923	열기구 설계도
+N 924	문턱
+N 927	문간
+N 1099	문간
+N 931	계단
+N 955	계단
+N 934	타일
+N 935	주목 통나무
+N 936	파란 물약
+N 937	빨간 물약
+N 938	노란 물약
+N 939	초록 물약
+N 940	주황 물약
+N 941	보라 물약
+N 942	검은 물약
+N 943	하얀 물약
+N 956	주목 판자
+N 959	쪽문
+N 975	쪽문
+N 981	울타리
+N 988	쇠창살
+N 989	닻
+N 990	밧줄
+N 991	장대
+N 1007	나무 통로
+N 1008	물레방아 바퀴
+N 1009	크랭크
+N 1010	통나무 톱
+N 1011	맷돌
+N 1015	굴대
+N 1019	톱니바퀴
+N 1020	쇠사슬
+N 1022	열원
+N 1023	실로폰
+N 1039	참나무 문
+N 1055	창 달린 문
+N 1071	삼나무 문
+N 1087	강철 문
+N 1103	아치문
+N 1121	양탄자
+N 1123	조리용 불
+N 1129	조리용 불
+N 1133	조리용 불
+N 1125	통나무
+N 1131	통나무
+N 1135	사다리
+N 1139	격자 시렁
+N 1140	화산
+N 1141	분화구
+N 1142	구덩이
+N 1147	뼈
+N 1151	내리닫이 쇠창살
+N 1153	돌 탁자
+N 1155	돌사자
+N 1157	은 뿔피리
+N 1159	돌
+N 1163	가로등
+N 1164	불의 장
+N 1165	독의 장
+N 1166	보호의 장
+N 1167	수면의 장
+N 1171	조각상
+N 1179	수호상
+N 1187	모노리스
+N 1191	기둥
+N 1193	독서대
+N 1195	갱도
+N 1197	던전
+N 1199	동굴
+N 1203	왕좌
+N 1207	제단
+N 1208	단일성의 제단
+N 1211	단일성의 제단
+N 1215	깔개
+N 1217	관청 간판
+N 1219	식료품점
+N 1221	조합
+N 1223	조선소
+N 1225	무기점
+N 1227	화살 가게
+N 1229	약초 가게
+N 1231	옷감 가게
+N 1233	치료소
+N 1235	대장간
+N 1237	여관
+N 1245	표지판
+N 1247	표지판
+N 1251	표지판
+N 1246	이정표
+N 1248	가고일 표지판
+N 1255	비밀 문
+N 1256	알
+N 1257	충전된 주문
+N 1258	효과
+N 1261	피
+N 1270	시신
+N 1271	뼈 무더기
+N 1275	죽은 사이클롭스
+N 1279	죽은 가고일
+N 1287	거대 쥐
+N 1291	벌레 떼
+N 1295	거대 박쥐
+N 1299	거대 오징어
+N 1307	바다뱀
+N 1311	리퍼
+N 1319	양
+N 1327	개
+N 1335	사슴
+N 1343	늑대
+N 1347	유령
+N 1351	그렘린
+N 1355	생쥐
+N 1359	게이저
+N 1363	새
+N 1367	코프서
+N 1375	뱀
+N 1379	토끼
+N 1383	썩은벌레
+N 1391	거대 거미
+N 1451	가고일
+N 1455	산성 민달팽이
+N 1463	뒤엉킨 덩굴
+N 1471	악마
+N 1479	해골
+N 1487	드레이크
+N 1495	머리 없는 괴물
+N 1503	트롤
+N 1511	몽배트
+N 1515	도깨비불
+N 1519	히드라
+N 1951	히드라
+N 1535	슬라임
+N 1551	전사
+N 1567	검객
+N 1583	마법사
+N 1599	마을 사람
+N 1615	상인
+N 1631	아이
+N 1647	경비병
+N 1663	광대
+N 1679	농민
+N 1695	농부
+N 1735	농부
+N 1711	악사
+N 1743	악사
+N 1727	여자
+N 1731	고양이
+N 1732	은 서판
+N 1733	은 서판 조각
+N 1744	성소
+N 1745	브리타니아 렌즈
+N 1746	깨진 렌즈
+N 1747	가고일 렌즈
+N 1748	몬데인의 석상
+N 1749	미낵스의 석상
+N 1750	엑소더스의 석상
+N 1759	지도 조각
+N 1775	로드 브리티시
+N 1791	아바타
+N 1831	용
+N 1855	배
+N 1871	은빛 뱀
+N 1875	쪽배
+N 1876	뗏목
+N 1878	용의 알
+N 1879	부화한 용의 알
+N 1880	당김 쇠사슬
+N 1881	열기구
+N 1887	열기구
+N 1882	거대한 비단 자루
+N 1883	열기구 바구니
+N 1919	사이클롭스
+N 1967	거대 전갈
+N 1983	거대 개미
+N 1999	소
+N 2015	악어
+N 2031	말
+N 2037	말
+N 2048	말
+N 2032	말 탄 사람
+N 2038	말 탄 사람

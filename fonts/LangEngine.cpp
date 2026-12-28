@@ -179,6 +179,13 @@ std::string LangEngine::name(const std::string &english) const
  return thing(english, text) ? text : english;
 }
 
+const std::string *LangEngine::direction(std::string name) const
+{
+ if(!name.empty()) // (Lua's own words are small, with a '`' before them)
+   name[0] = toupper((unsigned char)name[0]);
+ return find(directions, name);
+}
+
 bool LangEngine::thing(const std::string &s, std::string &out) const
 {
  static const char *articles[4] = { "", "a ", "an ", "the " };
@@ -199,7 +206,7 @@ bool LangEngine::thing(const std::string &s, std::string &out) const
       out = n->second.text;
     else if(t)
       out = *t;
-    else if(lang.has_value(name))
+    else if(lang.has_value(name) && !direction(name)) // (a direction is no thing: "Direction-", "east")
       out = lang.value(name);
     else
       continue;
@@ -230,10 +237,7 @@ bool LangEngine::value(char slot, const std::string &s, std::string &out) const
    }
  if(slot == 'd')
    {
-    std::string name = s;
-    if(!name.empty()) // (Lua's own words are small, with a '`' before them)
-      name[0] = toupper((unsigned char)name[0]);
-    const std::string *d = find(directions, name);
+    const std::string *d = direction(s);
     if(d)
       out = *d;
     return d != NULL;

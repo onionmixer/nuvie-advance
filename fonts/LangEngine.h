@@ -64,6 +64,7 @@ class LangEngine
 
  void ends(const Row &row, size_t part, const std::string &text, size_t at, Values &values, std::map<size_t, Values> &found) const;
  bool value(char slot, const std::string &s, std::string &out) const;
+ const std::string *direction(std::string name) const; // (NULL: none)
  bool thing(const std::string &s, std::string &out) const;
  void expand(const std::string &text, const Values &values, unsigned int before, std::string &out) const;
 };
