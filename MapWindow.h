@@ -134,6 +134,8 @@ class MapWindow: public GUI_Widget
  Obj* selected_obj;
  Actor *look_actor;
  Obj* look_obj;
+ void look_pick(uint16 x, uint16 y, uint8 z);
+ bool look_obj_there(Obj *o, uint16 x, uint16 y, uint8 z);
  bool hackmove;
  bool walking;
  bool u6_walk_sample_new, u6_walk_new; // plan 47: the first sample of a walking press / its first step not yet tried

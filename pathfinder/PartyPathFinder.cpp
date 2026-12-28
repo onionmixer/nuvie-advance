@@ -480,27 +480,8 @@ bool PartyPathFinder::move_member(uint32 member_num, sint16 relx, sint16 rely, b
  * other actor blocks unless it can be walked over (small creatures). */
 bool PartyPathFinder::u6_can_move_to(Actor *mover, Actor *leader, uint16 x, uint16 y, uint8 z)
 {
-    if(!mover->check_move(x, y, z, ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS))
-        return false;
-    ActorManager *am = Game::get_game()->get_actor_manager();
-    for(uint16 i = 0; i < ACTORMANAGER_MAX_ACTORS; i++)
-    {
-        Actor *a = am->get_actor((uint8)i);
-        if(a == NULL || a == mover || a->get_obj_n() == 0)
-            continue;
-        MapCoord al = a->get_location();
-        if(al.x != x || al.y != y || al.z != z)
-            continue;
-        if(a == leader)
-            return false;
-        if(a->is_in_party() && a->is_alive() && !a->is_sleeping() && !a->is_paralyzed()
-           && !((U6Actor *)a)->get_corpser_flag())
-            continue;
-        if(a->can_be_passed(mover))
-            continue;
-        return false;
-    }
-    return true;
+    // plan 131 U9: one test for the things and the men, in the original's list order; the wide men of the next squares too
+    return ((U6Actor *)mover)->u6_can_step(x, y, z, ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS, leader->get_actor_num());
 }
 
 namespace {

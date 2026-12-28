@@ -2939,6 +2939,10 @@ void Event::u6_look_and_end(Obj *obj) {
     endAction(false); // FIXME: should be in look()
 }
 
+bool Event::u6_look_unseen(Actor *actor) {
+  return game_type_u6() && actor && actor->is_invisible() && U6ObjListBridge::get()->active();
+}
+
 // looks at the whatever is at MapWindow cursor location
 bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Actor *actor) {
   bool display_prompt = true;
@@ -2971,6 +2975,8 @@ bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Ac
 
   if (u6_pick_is_black(x, y, NULL))
     scroll->display_string("Thou dost see darkness.\n");
+  else if (u6_look_unseen(actor)) // [U6 orig] plan 131 U4: 0x302F7 - the picked man's A0AB & 2: the bare square, "Searching here, .." beside it
+    u6_look_ground(true, x, y, z);
   else if (actor && actor->is_visible())
     display_prompt = !look(actor);
   else if (obj) {
@@ -10296,7 +10302,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       if (more)
         search(part, &u6_look_at);
       endAction(more);
-    } else if (input.type == EVENTINPUT_MAPCOORD && input.actor && input.actor->is_visible()) {
+    } else if (input.type == EVENTINPUT_MAPCOORD && input.actor && input.actor->is_visible() && !(input.u6_map_pick && u6_look_unseen(input.actor))) {
       bool prompt = !look(input.actor);
       endAction(prompt);
     } else if (game_type_u6() && input.type == EVENTINPUT_MAPCOORD && input.actor && !input.u6_map_pick

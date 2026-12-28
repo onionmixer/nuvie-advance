@@ -266,7 +266,9 @@ void Player::set_actor(Actor *new_actor, bool preserve_worktype)
     {
       if(party->contains_actor(actor))
         actor->set_worktype(0x01); //WT_U6_IN_PARTY
-      else
+      // [U6 orig] plan 131 U11: 0x13AE6 writes no worktype - the vehicle the party is raised from keeps 0x2722E's 2 (leaving
+      // one, 0x274B5, writes the 0 itself)
+      else if(!(game_type == NUVIE_GAME_U6 && actor->get_actor_num() == 0 && party->is_in_vehicle() && U6ObjListBridge::get()->active()))
         actor->set_worktype(0x00); //no worktype
     }
     bool same_actor = (actor == new_actor);
@@ -473,7 +475,7 @@ bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y, sint8 u6_dir)
 	if(!actor->moveRelative(rel_x, rel_y, ACTOR_IGNORE_DANGER)) { /**MOVE**/
 		ActorError *ret = actor->get_error();
 		if(ret->err == ACTOR_BLOCKED_BY_ACTOR
-		   && party->contains_actor(ret->blocking_actor) && ret->blocking_actor->is_immobile() == false)
+		   && ret->blocking_actor && party->contains_actor(ret->blocking_actor) && ret->blocking_actor->is_immobile() == false)
 		{
 			// [U6 orig] player_move 0x2787E: a living party member on the destination square is moved to the
 			// [U6 orig] player's square and turned to face the opposite direction; its movement points are

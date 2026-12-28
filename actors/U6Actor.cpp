@@ -1605,6 +1605,40 @@ bool U6Actor::check_move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags
 }
 
 
+/* [U6 orig] plan 131 U9: 0x25D7F with every record on the square and on the three whose records reach over it, the men included:
+ * a wide man (a winged gargoyle, 0x16A) keeps others off his second square too. In the original list order, whose first
+ * way through ends the test; nuvie's own order when the model does not tell, or while the mover's body things are lifted off
+ * the map (U6Actor::move). leader: another one than the selected member (the formation's anchor). */
+bool U6Actor::u6_can_step(uint16 new_x, uint16 new_y, uint16 new_z, ActorMoveFlags flags, int leader)
+{
+ bool model = false;
+ flags &= ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS;
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ const uint8 reason = u6_move_reason;
+ NuvieU6Tiles tiles;
+ U6CanMoveTo::Query q;
+ q.mover = u6_mover_record(this);
+ q.avoid_danger = !(flags & ACTOR_IGNORE_DANGER);
+ q.swap_ok = (flags & ACTOR_IGNORE_PARTY_MEMBERS) != 0;
+ uint16 level = bridge->movement_level(this, new_z);
+ if(!u6_fill_query(q, new_x, new_y, level, this, NULL, true)) return false;
+ if(leader != -2) q.leader = leader;
+ if(bridge->active() && !has_surrounding_objs())
+   {
+    std::vector<U6CanMoveTo::Item> items;
+    if(bridge->model_items(items, new_x, new_y, level, true)) { q.items.swap(items); model = true; }
+   }
+ bool ok = U6CanMoveTo::can_move_to(tiles, q).result != 0;
+ if(ok && !model)                                      // (nuvie's own list leaves the hidden out, the invisible with them)
+   {
+    Actor *other = map->get_actor(new_x, new_y, new_z, false);
+    if(other && other != this && !other->is_visible() && !other->is_in_party() && !other->can_be_passed(this)) ok = false;
+   }
+ u6_move_reason = reason;                              // (the quest barrier's message is the first test's: U6Actor::move)
+ return ok;
+}
+
+
 // attempt to sit if obj is a chair.
 
 bool U6Actor::sit_on_chair(Obj *obj)

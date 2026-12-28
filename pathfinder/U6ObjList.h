@@ -219,6 +219,7 @@ public:
     int dat06e6;                     // ds:06E6: a moved actor's step side effects (movement flag bit 3, tile damage)
     uint8_t *move_flags;             // far *ds:4D4C (256 actors), used when dat06e6 != 0
     int last_in = -1, last_out = -1; // plan 114a: the block 0x1C2AF / 0x1C566 read last (ds:0718), the one 0x1C88A renamed last (ds:072A, 0740)
+    int pend0;                       // plan 131 U8: ds:17B0 before the last 0x18361
     int dat033a, dat17b0;            // outputs: ds:033A (redraw the status view), word ds:17B0 (redraw the map)
     void (*tile_damage)(void *ctx, int r);   // 0x12F9B actor tile damage
     void *tile_damage_ctx;
@@ -236,7 +237,7 @@ public:
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
             tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;
             dat04c0 = dat04b3 = 0; memset(roster, 0, sizeof(roster)); ctr_x = ctr_y = 0; dat06e6 = 0; move_flags = 0;
-            dat033a = dat17b0 = 0; tile_damage = 0; tile_damage_ctx = 0; reloc_log = 0;
+            dat033a = dat17b0 = pend0 = 0; tile_damage = 0; tile_damage_ctx = 0; reloc_log = 0;
             a_cur = a_stop = -1; a_box[0] = a_box[1] = a_box[2] = a_box[3] = 0; init_lists(); }
 
     void set_tables(const uint8_t *tileflag1, const uint8_t *tileflag2, const uint16_t *basetile)
@@ -1862,6 +1863,7 @@ public:
             // [U6 orig] plan 114a: 0x18146's end calls 0x36D4E (ds:033D is always 0), whose 0x19E9E writes ds:BDD8 = 2C5A
             if(moved) bdd8 = source ? level : z;
         }
+        pend0 = dat17b0;   // plan 131 U8: the word as the eggs' selection 0x36D4E (0x18357) still finds it
         dat17b0 = 1;   // [U6 orig] 0x18361: every 0x18146 asks for a map redraw, also with the origin unchanged (plan 109i-36)
     }
 

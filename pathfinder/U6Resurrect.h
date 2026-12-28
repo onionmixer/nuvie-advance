@@ -9,6 +9,7 @@
  * ordered list of what changed for the engine. Compared with the original machine code under Unicorn by
  * tests/engine/u6_schedule_harness.cpp and tools/compare/u6_schedule_core_check.py. No engine types. */
 #include <stdint.h>
+#include <set>
 #include <vector>
 #include "U6ObjList.h"
 #include "U6Combat.h"
@@ -44,8 +45,8 @@ struct State : public U6Death::State
     // failure is expected, not a record outside the chain
     int actor_corpse, expected_pf; bool actor_corpse_deleted;
     bool hold_join; int held;          // plan 112d: revive's 0x1EF66 left to the caller (held = the actor, -1 none)
-    int c_corpse;                      // plan 109 §457: a contained corpse whose 0x1AC65 found no predecessor (left linked, word 0)
-    State() : mp(0), xp(0), intel(0), w9e35(0), roster(0), party_n(0), karma(0), rcb(0), actor_corpse(-1), expected_pf(0), actor_corpse_deleted(false), hold_join(false), held(-1), c_corpse(-1) {}
+    std::set<int> c_corpses;           // plan 109 §457 / plan 131 U10: the contained corpses (one a member killed aboard) whose 0x1AC65 found no predecessor (left linked, word 0)
+    State() : mp(0), xp(0), intel(0), w9e35(0), roster(0), party_n(0), karma(0), rcb(0), actor_corpse(-1), expected_pf(0), actor_corpse_deleted(false), hold_join(false), held(-1) {}
 };
 
 // ---- 0x2B549(a): an actor's maximum magic points by its word's type (the result is stored as a byte by the callers)
@@ -107,13 +108,13 @@ inline int raise(State &s, int corpse)
         m.hang++;
     else if(corpse == s.actor_corpse)
         s.actor_corpse_deleted = true;
-    else if(contained && m.pred_fail == pfd + 1 && m.last_pred < 0 && s.c_corpse < 0)
+    else if(contained && m.pred_fail == pfd + 1 && m.last_pred < 0 && !s.c_corpses.count(corpse))
     {
         // [U6 orig] plan 109 §457: a contained corpse (representation C) - 0x1AB25 from its parent word follows the next
         // links to a negative one and returns -1 (1AB25:16-19, no read past the list); 0x1AC65 writes word 0 and unlinks
         // nothing: the record stays linked (defined)
         s.expected_pf++;
-        s.c_corpse = corpse;
+        s.c_corpses.insert(corpse);
     }
     for(size_t e = e0; e < m.events.size(); e++)
         if(m.events[e].kind == 'D' && !m.events[e].recs.empty())

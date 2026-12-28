@@ -577,8 +577,10 @@ bool Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
       }
    }
  Actor *other = map->get_actor(new_x, new_y, new_z, false);
- if(!u6_relocate && !ignore_actors && !force_move && other && !other->can_be_passed(this)
-    && (!game->get_party()->get_autowalk() || other->is_visible()))
+ // [U6 orig] plan 131 U9: the whole 0x25D7F for U6 - a wide man reaches over this square from the next one
+ const bool others_test = !u6_relocate && !ignore_actors && !force_move;
+ if(others_test && (u6 ? !((U6Actor *)this)->u6_can_step(new_x, new_y, new_z, flags) : other && !other->can_be_passed(this))
+    && (!game->get_party()->get_autowalk() || !other || other->is_visible()))
    {
     set_error(ACTOR_BLOCKED_BY_ACTOR);
     error_struct.blocking_actor = other;

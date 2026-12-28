@@ -999,6 +999,10 @@ bool SaveGame::save(const char *filename, std::string *save_description)
    obj_manager->save_super_chunk(savefile, i+1, 0);
 
  save_objlist();
+ // plan 131 U11: a vehicle the party was raised from keeps its worktype 2, which in this format would mean "aboard" (Party::load)
+ if(game_type == NUVIE_GAME_U6 && objlist.get_size() > 0x11F1 && objlist.get_raw_data()[0x11F1] == ACTOR_WT_PLAYER
+    && !Game::get_game()->get_party()->is_in_vehicle())
+   objlist.get_raw_data()[0x11F1] = 0;
 
  savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
 

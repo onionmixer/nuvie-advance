@@ -3067,6 +3067,34 @@ GUI_status MapWindow::MouseClick(int x, int y, int button)
     return(MouseUp(x, y, button)); // do MouseUp so selected_obj is cleared
 }
 
+// the man and the thing a Look at x, y means
+void MapWindow::look_pick(uint16 x, uint16 y, uint8 z)
+{
+    Event *event = game->get_event();
+    look_actor = event->u6_pick_man(x, y, z, actor_manager->get_actor(x, y, z));
+    look_obj = obj_manager->get_obj(x, y, z);
+    if(game->get_game_type() == NUVIE_GAME_U6)
+        look_obj = event->u6_pick_ignored(x, y, z, look_obj);
+    if(Obj *part = look_actor ? event->u6_look_part(x, y, z) : NULL) // plan 129
+    {
+        look_actor = NULL;
+        look_obj = part;
+    }
+}
+
+// is o (its address only: it may be gone) still a thing get_obj(x, y, z) can find - on the square, or a wide one's just right / below
+bool MapWindow::look_obj_there(Obj *o, uint16 x, uint16 y, uint8 z)
+{
+    for(int i = 0; i < 4; i++)
+    {
+        U6LList *l = obj_manager->get_obj_list(WRAPPED_COORD(x + (i & 1), z), WRAPPED_COORD(y + (i >> 1), z), z);
+        for(U6Link *k = l ? l->start() : NULL; k != NULL; k = k->next)
+            if(k->data == o)
+                return true;
+    }
+    return false;
+}
+
 // single-click; waited for double-click
 GUI_status MapWindow::MouseDelayed(int x, int y, int button)
 {
@@ -3085,6 +3113,8 @@ GUI_status MapWindow::MouseDelayed(int x, int y, int button)
         event->u6_face_cursor(); // [U6 orig] 0x302F7's turn, by the press pixel (plan 102b)
     }
     const MapCoord &at = game->get_game_type() == NUVIE_GAME_U6 ? u6_look_loc : original_obj_loc;
+    if(look_obj && !look_obj_there(look_obj, u6_look_loc.x, u6_look_loc.y, u6_look_loc.z)) // plan 131 U6: a turn came between (a key) and took it away
+        look_pick(u6_look_loc.x, u6_look_loc.y, u6_look_loc.z);
     event->lookAtCursor(true, at.x, at.y, at.z, look_obj, look_actor);
     look_obj = NULL; look_actor = NULL;
 
@@ -3231,15 +3261,7 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 			{
 				looking = true;
 				original_obj_loc = u6_look_loc = MapCoord(wx,wy ,cur_level);
-				look_actor = event->u6_pick_man(wx, wy, cur_level, actor_manager->get_actor(wx , wy, cur_level));
-				look_obj = obj_manager->get_obj(wx , wy, cur_level);
-				if(game->get_game_type() == NUVIE_GAME_U6)
-					look_obj = event->u6_pick_ignored(wx, wy, cur_level, look_obj);
-				if(Obj *part = look_actor ? event->u6_look_part(wx, wy, cur_level) : NULL) // plan 129
-				{
-					look_actor = NULL;
-					look_obj = part;
-				}
+				look_pick(wx, wy, cur_level);
 				moveCursor(WRAP_VIEWP(cur_x,wx,map_width), wy - cur_y);
 			}
 				wait_for_mousedown(button);

@@ -334,11 +334,28 @@ static bool u6_b6b3_panel_key()
 	return cur && (cur == (View *)VIEW_MANAGER->get_inventory_view() || cur == (View *)VIEW_MANAGER->get_actor_view());
 }
 
+/* [U6 orig] plan 131 U13: 0x17178 / 0x1715C with ds:04B3 past the roster (someone has just died, Armageddon): '+' nothing, '-' one down
+ * (not from the party list: u6_party_page_scroll has had its say) - true: done */
+static bool u6_oob_member(int d)
+{
+	if(VIEW_MANAGER->u6_oob < 0 || !u6_b6b3_panel_key() || INVENTORY_VIEW->is_picking_pocket())
+		return false;
+	View *v = VIEW_MANAGER->u6_logical_view();
+	if(v != (View *)INVENTORY_VIEW && v != (View *)ACTOR_VIEW)
+		return false;
+	if(d < 0 && VIEW_MANAGER->u6_oob > 0)
+	{
+		EVENT->u6_pick_rec = -1;
+		VIEW_MANAGER->u6_oob_step(v);
+	}
+	return true;
+}
+
 void ActionNextPartyMember(int const *params)
 {
 	if(EVENT->using_control_cheat())
 		return;
-	if(u6_party_page_scroll(1))
+	if(u6_party_page_scroll(1) || u6_oob_member(1))
 		return;
 	if(!GAME->is_new_style())
 	{
@@ -372,7 +389,7 @@ void ActionPreviousPartyMember(int const *params)
 {
 	if(EVENT->using_control_cheat())
 		return;
-	if(u6_party_page_scroll(-1))
+	if(u6_party_page_scroll(-1) || u6_oob_member(-1))
 		return;
 	if(!GAME->is_new_style())
 	{

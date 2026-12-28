@@ -1234,6 +1234,25 @@ bool Party::u6_unfit(Actor *a)
 	return (a->u6_status_byte() & 0x16) || (a->get_movement_flags() & 0x10) || (a->obj_flags & 4);
 }
 
+/* [U6 orig] 0x2A8F0..0x2A909: aboard, record 0's bits - before 0x2A86A too (plan 131 U14: a poisoned vehicle must not go on
+ * hurting the party in 0x1890C's hours) - the actor's and the model's record. window: from u6_window_fixup, 2C54 == 8E50 */
+void Party::u6_aboard_bits(bool window)
+{
+	Player *player = game->get_player();
+	if(!window && (player->u6_cast_win || !player->u6_aboard()))
+		return;
+	Actor *a0 = game->get_actor_manager()->get_actor(0);           // not Party::get_actor (the roster)
+	U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::ABOARD);   // plan 113s S3c-4b
+	a0->obj_flags &= 0xBB;
+	a0->u6_set_status_byte(((a0->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
+	a0->set_movement_flags(a0->get_movement_flags() & 0xEF);
+	if(U6ObjListBridge::get()->active())
+	{
+		U6ObjListBridge::get()->model().flags[0] &= 0xBB;
+		U6ObjListBridge::get()->model().astat[0] = U6ObjListBridge::get()->model_status(a0);
+	}
+}
+
 /* [U6 orig] 0x2A8DA (plan 109i-41a-1b-2): called at the start of actor_update_all (0x2AB83), after a worktype ran
  * (0x2ADFF) and at the end of a hit whose victim is the selected actor (0x2C559). s = the selected slot (ds:2C54; the
  * vehicle, actor 0, is slot n = ds:8E50), unfit = status & 0x16 (paralysed, asleep, dead), the corpser flag
@@ -1258,14 +1277,8 @@ void Party::u6_control_fixup()
 	int s = player->u6_aboard() ? n : get_member_num(cur); // S15b-2a: the runtime alias is 2C54 == 8E50 too
 	if(s < 0)
 		return;                                                        // 0x2A8E4: s > n
-	if(s == n)                                                         // 0x2A8F0..0x2A909: aboard - record 0's bits
-	{
-		Actor *a0 = game->get_actor_manager()->get_actor(0);           // not Party::get_actor (the roster)
-		U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::ABOARD);   // plan 113s S3c-4b
-		a0->obj_flags &= 0xBB;
-		a0->u6_set_status_byte(((a0->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
-		a0->set_movement_flags(a0->get_movement_flags() & 0xEF);
-	}
+	if(s == n)
+		u6_aboard_bits();
 	bool (*unfit)(Actor *) = &Party::u6_unfit;
 	if(!player->in_party_mode())                                       // 0x2A917..0x2A963: solo
 	{
@@ -1364,19 +1377,8 @@ void Party::u6_window_fixup(bool bits)
 		U6ObjListBridge::get()->stop("the attack spell's caster dies of it with more than 15 in the party aboard: 0x2A8DA selects a member (not translated)");
 		return;
 	}
-	if(player->u6_cast_sel == n)                                       // 0x2A8F0..0x2A909
-	{
-		Actor *a0 = am->get_actor(0);
-		U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::ABOARD);   // plan 113s S3c-4b
-		a0->obj_flags &= 0xBB;
-		a0->u6_set_status_byte(((a0->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
-		a0->set_movement_flags(a0->get_movement_flags() & 0xEF);
-		if(U6ObjListBridge::get()->active())
-		{
-			U6ObjListBridge::get()->model().flags[0] &= 0xBB;
-			U6ObjListBridge::get()->model().astat[0] = a0->u6_status_byte();
-		}
-	}
+	if(player->u6_cast_sel == n)
+		u6_aboard_bits(true);                                          // 0x2A8F0..0x2A909
 	Actor *t = sel();
 	if(!t || bits)
 		return;

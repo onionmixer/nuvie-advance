@@ -133,6 +133,8 @@ public:
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
     void dead_rolled(Actor *a, uint8 cleared);       // plan 113b: the time step's status rolls on a dead actor, into its record
     void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)
+    uint8 model_status(Actor *a) const;     // plan 131: the byte for the model (record 0 keeps its party bit)
+    uint8 live_status(Actor *a) const;      // and the model's byte for nuvie's actor (actor 0 keeps its own)
     Obj *horse_converse_old_back() const { return hc_old_back; }   // plan 109i-42 §60: the buyer's back that 0x34AC1 leaves behind
     bool horse_converse_old_back_temp() const { return hc_old_back && hc_old_rec >= 0 && (m->flags[hc_old_rec] & 0x20); } // plan 109i-42 §62
     std::set<int> orphan_backs;           // plan 109i-42 §62: records of backs nobody rides (deleted as objects)
@@ -196,7 +198,7 @@ public:
     bool party_lit_torch();           // test only (plan 109i-42 §153: readied lit torch with fuel)
     bool view_light_turn(bool torch); // [U6 orig] 0x13959..0x13A0E (plan 109i-29b); false: the full frame was refused
     void view_pass(bool full = false); void view_tile(int mode, int row, int col, int tile); void flash_screen() { if(shadow) scr_capture(); screen_exchange = 0; }   // plan 113l: 0x2C20F's calls
-    bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
+    bool effect_render(bool full = false, bool own = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
     bool full_redraw();                   // 0x39231 (plan 109i-42 §81): the Avatar's death and the arrest
     const U6Render::State &effect_render_state() const { return render_state; }
     int ambient_list_byte(int off, int v); // plan 109 §513 E1: byte off of ds:ECA2[4] / ECAA / ECAC[4] (v < 0 reads, else writes v)
@@ -204,7 +206,10 @@ public:
     bool effect_busy() const { return effect_depth!=0; }
     bool ambient_ready() const { return shadow && !cmd_on && txns.empty() && (!effect_depth || effects_phase_depth); }
     bool effect_sound();
+    bool run_sound();                                     // plan 131 U2
+    bool run_redraw = false;                              // plan 131 U3: nuvie's own full redraw is due after a gathering's passes
     enum EffectsResult { EFFECTS_DONE, EFFECTS_NOT_READY, EFFECTS_REFUSED };
+    EffectsResult effect_flush_hatch();                   // plan 131 U5
     EffectsResult effect_dispatch(bool only_pending=false, bool explicit_call=false);
     void effect_pending(uint16 value) { if(shadow) m->dat17b0=value; else inactive_pending=value; }
     uint16 effect_enabled() const { return effects_enabled; }
@@ -567,8 +572,7 @@ public:
     bool teleport_wrapper0(int x, int y, int z);   // [U6 orig] plan 109i-42-1: 0x18668 in mode 0
     bool sel_lent = false;                               // plan 113m M2: Player's actor is slot 0 for a hit in the formation
     void sel_unlend();
-    bool run_view(const U6ObjList::Mem &x, U6Render::State &state, uint8 *mf, uint16 cx, uint16 cy, bool full);   // plan 113m M3
-    const U6Render::State &run_view_state() const { return render_state; }
+    bool run_view(const U6ObjList::Mem &x, uint8 *mf, uint16 cx, uint16 cy, bool full);   // plan 113m M3
     // [U6 orig] plan 109i-42 §124: 0x2787E's 0x26F03(0, roster[2C54]) on the model (a death inside: §68's roster compaction
     // and cursor); -1 not used (nuvie's native formation runs), 0 stopped, 1 done
     int step_formation(Actor *anchor, bool teleport = false);

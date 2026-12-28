@@ -173,7 +173,7 @@ void U6ObjListBridge::reset()
         Game::get_game()->get_event()->u6_tk_drop_alt(); // [U6 orig] 0x23EB2: discard this target's unfinished character
     rest_owner = false; xray_owner = false; view_owner = false; eye_rec = -1; eye_obj = NULL;
     if(shadow && m) inactive_pending = m->dat17b0; // only the live model is authoritative
-    shadow = false; capture_on = false; cur_blk = -1; updates = 0;
+    shadow = false; capture_on = false; cur_blk = -1; updates = 0; run_redraw = false;
     sched_fallback = false; // the load's own updateSchedules sets nuvie's schedule state
     if(m) { m->move_flags = NULL; m->tile_damage = NULL; m->tile_damage_ctx = NULL; m->dat06e6 = 0; }
     // [U6 orig] plan 109 S7e (real restore): the 9E39 buffer is physically the last drawn frame (1297E) - a load's block
@@ -438,7 +438,7 @@ bool U6ObjListBridge::selftest_player_snapshot(std::vector<uint8> &out) const
     for(int i=0;i<256;i++) {
         Actor *a=game->get_actor_manager()->get_actor(i);
         if(!a) { p[0x9FAB+i]=m->astat[i]; continue; }
-        p[0x9FAB+i]=a->u6_status_byte(); p[0x8D4A+i]=a->get_moves_left(); p[0x3316+i]=a->get_dexterity();
+        p[0x9FAB+i]=model_status(a); p[0x8D4A+i]=a->get_moves_left(); p[0x3316+i]=a->get_dexterity();
         p[0x10000+2*U6ObjList::N+i]=a->get_movement_flags();
         p[0x10100+2*U6ObjList::N+i]=a->get_worktype();
     }
@@ -4185,7 +4185,21 @@ void U6ObjListBridge::actor_word_written(Actor *a)
 void U6ObjListBridge::status_sync(Actor *a)
 {
     if(shadow && a)
-        m->astat[a->get_actor_num()] = a->u6_status_byte();
+        m->astat[a->get_actor_num()] = model_status(a);
+}
+
+// plan 131: an actor's status byte for the model - record 0 keeps the model's party bit (0x2722E's 0xC0: nuvie's vehicle leaves it out,
+// vehicle_rec0_stats), which a save writes
+uint8 U6ObjListBridge::model_status(Actor *a) const
+{
+    return a->u6_status_byte() | (a->get_actor_num() == 0 && m ? m->astat[0] & 0x80 : 0);
+}
+
+// ... and the model's byte for the actor: actor 0 keeps its own 0x80
+uint8 U6ObjListBridge::live_status(Actor *a) const
+{
+    const uint8 n = a->get_actor_num();
+    return n == 0 ? (m->astat[0] & ~0x80) | (a->u6_status_byte() & 0x80) : m->astat[n];
 }
 
 // [U6 orig] plan 113b: 0x13305's rolls on a dead actor write its parked record's status and flags (nuvie's copies are not
@@ -4227,7 +4241,7 @@ void U6ObjListBridge::actor_hit_result(Actor *a, bool wrote_word, int pending)
     inactive_pending = pending & 0xFFFF;
     if(!shadow) return;
     if(wrote_word) actor_word_written(a); // an awake record 0 must keep its original unused word
-    m->astat[a->get_actor_num()] = a->u6_status_byte();
+    m->astat[a->get_actor_num()] = model_status(a);
     m->dat17b0 = pending;
 }
 
@@ -8421,7 +8435,7 @@ bool U6ObjListBridge::actor_sleep_look(Actor *actor, bool dismounted, int captur
             Actor *ac=am->get_actor((uint8)i);
             hp[i]=ac->get_hp(); wt[i]=ac->get_worktype(); mf[i]=ac->get_movement_flags();
             uint16 saved=ac->get_u6_saved_word(); bo[2*i]=saved&0xFF; bo[2*i+1]=saved>>8;
-            m->astat[i]=ac->u6_status_byte();
+            m->astat[i]=model_status(ac);
         }
         memcpy(old_bo,bo,sizeof(bo));
         uint16 cx,cy; Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
@@ -9297,7 +9311,7 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done, int part)
         int w = ac->get_u6_saved_word(); // far ds:8C30, including a zero / noncanonical type and its original frame
         bo[2 * i] = w & 0xFF; bo[2 * i + 1] = w >> 8;
         in[i] = ac->get_intelligence(); lv[i] = ac->get_level(); dx[i] = ac->get_dexterity();
-        ra->st0[i] = ac->u6_status_byte();
+        ra->st0[i] = model_status(ac);
         s->astat[i] = ra->st0[i];                         // nuvie's status is the authority (alignment from its field)
     }
     memcpy(ra->hp, ra->hp0, 0x100); memcpy(ra->wt, ra->wt0, 0x100); memcpy(ra->mf, ra->mf0, 0x100);
@@ -9395,8 +9409,8 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done, int part)
     // position / next / list place) and no act may name them
     for(std::map<int, Obj *>::const_iterator ci = f4c_corpse.begin(); ci != f4c_corpse.end() && !b[0]; ++ci)
     {
-        // plan 109 §457: the raised corpse itself (ps.c_corpse) - named only by its own delete (no give out of it)
-        if(ci->first == ps.c_corpse)
+        // plan 109 §457: the raised corpses themselves (ps.c_corpses) - named only by its own delete (no give out of it)
+        if(ps.c_corpses.count(ci->first))
         {
             int dels = 0, other = 0;
             for(size_t i = 0; i < ps.acts.size(); i++)
@@ -9427,7 +9441,7 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done, int part)
         bool give = false;                                // (codex) any give to / of that record: not this shape
         for(size_t i = 0; i < ps.acts.size(); i++)
             if(ps.acts[i].kind == U6Resurrect::ACT_GIVE && (ps.acts[i].r == ps.actor_corpse || ps.acts[i].y == ps.actor_corpse)) give = true;
-        if(give || !del || !word || !ps.actor_corpse_deleted || ps.expected_pf != 1)
+        if(give || !del || !word || !ps.actor_corpse_deleted || ps.expected_pf != 1 + (int)ps.c_corpses.size())
             snprintf(b, sizeof(b), "resurrection: actor %d's own record as its corpse in a shape not translated", ps.actor_corpse);
         else
             ra->offchain = ps.actor_corpse;
@@ -9441,7 +9455,7 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done, int part)
                 snprintf(b, sizeof(b), "resurrection: act %d on actor %d without an actor", a.kind, a.r);
             continue;
         }
-        if(a.r == ps.c_corpse && a.kind == U6Combat::ACT_DEL && f4c_corpse.count(a.r))
+        if(ps.c_corpses.count(a.r) && a.kind == U6Combat::ACT_DEL && f4c_corpse.count(a.r))
             continue;                                    // plan 109 §457: the held C corpse (no bound object)
         Obj *o = rec_obj[a.r];
         if(!o)
@@ -9489,26 +9503,29 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done, int part)
     res = ra;
     // [U6 orig] plan 109 §457: the raised C corpse - the original's delete left it linked with word 0: its held body object
     // goes now (not through the act list: it has no binding), the record joins the linked word-0 records (§448 / §455)
-    Obj *c_body = NULL;                                  // (deleted after the gives took its things out: plan 109 §459)
-    if(ps.c_corpse >= 0 && f4c_corpse.count(ps.c_corpse))
+    // (deleted after the gives took its things out: plan 109 §459). Plan 131 U10: one for each member who died aboard
+    std::vector<std::pair<int, Obj *> > c_bodies;
+    for(std::set<int>::const_iterator ci = ps.c_corpses.begin(); ci != ps.c_corpses.end(); ++ci)
     {
-        c_body = f4c_corpse[ps.c_corpse];
-        f4c_corpse.erase(ps.c_corpse); f4c_corpse_sig.erase(ps.c_corpse);
-        f4c_unlinked0.insert(ps.c_corpse);
+        if(!f4c_corpse.count(*ci)) continue;
+        c_bodies.push_back(std::make_pair(*ci, f4c_corpse[*ci]));
+        f4c_corpse.erase(*ci); f4c_corpse_sig.erase(*ci);
+        f4c_unlinked0.insert(*ci);
         for(size_t i = 0; i < ps.acts.size(); i++)
-            if(ps.acts[i].r == ps.c_corpse && ps.acts[i].kind == U6Combat::ACT_DEL) { ps.acts.erase(ps.acts.begin() + i); break; }
+            if(ps.acts[i].r == *ci && ps.acts[i].kind == U6Combat::ACT_DEL) { ps.acts.erase(ps.acts.begin() + i); break; }
     }
     attack_apply(ps.acts, "resurrection", true);
-    if(c_body)
+    for(size_t k = 0; k < c_bodies.size(); k++)
     {
+        Obj *c_body = c_bodies[k].second;
         if(c_body->container && c_body->container->start())
-            { stop("resurrection: the held C corpse still holds things after the raise (not translated)"); return false; }
+            { stop("resurrection: the held C corpse still holds things after the raise (not translated)"); break; }   // (the raise is done)
         txn_begin(U6OL_CLEANUP);
         if(c_body->get_container_obj() && c_body->get_container_obj()->container) c_body->get_container_obj()->container->remove(c_body);
         delete_obj(c_body);
         txn_end();
         if(getenv("U6_OBJLIST_TRACE"))
-            fprintf(stderr, "U6OBJLIST resurrection: raised from the C corpse %d - left linked with word 0 (flags %02x), its held body deleted\n", ps.c_corpse, m->flags[ps.c_corpse]);
+            fprintf(stderr, "U6OBJLIST resurrection: raised from the C corpse %d - left linked with word 0 (flags %02x), its held body deleted\n", c_bodies[k].first, m->flags[c_bodies[k].first]);
     }
     res = NULL;
     if(!shadow && offchain >= 0)
@@ -9584,7 +9601,7 @@ void U6ObjListBridge::res_apply_actors()
             continue;
         if((ac->get_obj_n() == 0 || m->objw[i] == 0) && !ra->word_written[i])
         {   // [U6 orig] plan 113l L5: 0x1890C's bytes of a record without a word (number 0 stands in a roster of 8 or more: the zeros behind it)
-            if(m->astat[i] != ra->st0[i]) ac->u6_set_status_byte(m->astat[i]);
+            if(m->astat[i] != ra->st0[i]) ac->u6_set_status_byte(live_status(ac));
             if(ra->hp[i] != ra->hp0[i]) ac->u6_poke_hp(ra->hp[i]);
             if(ra->mv[i] != ra->mv0[i]) ac->u6_set_mpts(ra->mv[i]);
             if(ra->wt[i] != ra->wt0[i]) ac->u6_set_worktype_byte(ra->wt[i]);
@@ -9592,7 +9609,7 @@ void U6ObjListBridge::res_apply_actors()
             continue;
         }
         if(m->astat[i] != ra->st0[i])
-            ac->u6_set_status_byte(m->astat[i]);
+            ac->u6_set_status_byte(live_status(ac));
         // plan 113r: raised where he died with 2C5A = 0xF: he stays on that level until the teleport
         if(ra->touched[i] && (m->Z(i) != 0xF || ((ra->st0[i] & 0x10) && !(m->astat[i] & 0x10))) && (m->flags[i] & 0x18) == 0)
         {
@@ -10453,7 +10470,7 @@ bool U6ObjListBridge::armageddon()
         Actor *ac = am->get_actor((uint8)i);
         hp[i] = ac->get_hp(); wt[i] = ac->get_worktype(); mf[i] = ac->get_movement_flags();
         const uint16 w = ac->get_u6_saved_word(); bo[2 * i] = w & 0xFF; bo[2 * i + 1] = w >> 8;
-        m->astat[i] = ac->u6_status_byte();
+        m->astat[i] = model_status(ac);
     }
     uint16 cx, cy; game->get_map_window()->u6_effect_centre(cx, cy);
     m->ctr_x = cx; m->ctr_y = cy;
@@ -12225,7 +12242,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
                   f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), step_form(false), aborted_run(false), rider_party(false), pre_hazard(false), corpser_ran(false), allow_avatar(false), avatar_path(false), vsp(0),
                   keep_rec(-1), keep_w(0), keep_x(0), keep_y(0), keep_z(0), keep_obj(0), lcg(0x10942) {}
-    ~GatherRun() { delete face_; if(pic_full && owner.same()) b->effect_pending(1); }
+    ~GatherRun() { delete face_; if(pic_full && owner.same()) b->run_redraw = true; } // (plan 131 U3: ds:17B0 stays as the run left it)
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const U6ObjListBridge::TileFlags &tf,
                const std::vector<uint16> &bt, std::vector<int> *d, bool rep_)
     {
@@ -12337,20 +12354,17 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     // tiles (ds:033E is 0 here: no actor's own frame changes), 0x1297E(1) (plan 113m M3: the picture on the screen as the reference has
     // it, for worktypes that are its pixels; nuvie draws its own frame after the run)
     bool pic_full = false;                                // a ds:17B0 was taken here: nuvie's next frame redraws all
-    U6Render::State pic_state;                            // (the musician's latch ds:0654 over this run's passes; nuvie's next frame starts its song)
-    bool pic_begun = false;
     void render()
     {
         if(pre || fail || !hz_why.empty())
             return;
         const bool through = b->wt_moved();              // (the screen's, the map tiles' pixels, the driver's picture places)
         if(through) wt_flush();
-        if(!pic_begun) { pic_state = b->run_view_state(); pic_begun = true; }
-        bool ok = b->active() && b->run_view(*s, pic_state, g.move_flags, (uint16)g.cx, (uint16)g.cy, false);
+        bool ok = b->active() && b->run_view(*s, g.move_flags, (uint16)g.cx, (uint16)g.cy, false);
         if(ok && s->dat17b0)
         {
             s->dat17b0 = 0; pic_full = true;
-            ok = b->run_view(*s, pic_state, g.move_flags, (uint16)g.cx, (uint16)g.cy, true);
+            ok = b->run_view(*s, g.move_flags, (uint16)g.cx, (uint16)g.cy, true);
         }
         if(!ok)
             { if(b->active()) { hz_why = "0x1CB82 inside the walk / formation: undefined query"; } else hz_why = "0x12C6C inside the walk / formation: a worktype's byte (not translated)"; fail = true; return; }
@@ -12358,6 +12372,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             { hz_why = "0x12C6C inside the walk / formation: an animated tile's number (not translated)"; fail = true; return; }
         Game::get_game()->get_map_window()->u6_hit_rain_screen(true, 1);   // [U6 orig] plan 130: 0x1297E(1)'s rain, a hundred new drops a pass
         b->bb_capture(true);                             // (the screen, and the buffer it is copied from: what planners left there is drawn over)
+        if(!b->run_sound())
+            { hz_why = "0x12C6C inside the walk / formation: 0x37345 refused"; fail = true; return; }
         if(through) wt_reload();
     }
     // plan 113l L5c: the roster and those it named earlier in this run (the words behind it change): the run has moved them
@@ -14467,7 +14483,7 @@ int U6ObjListBridge::step_formation_past(Actor *anchor, bool teleport)
         if(!ac->is_alive() && !kept) continue;
         if(!ac->is_alive() && dead_run.count(a) && !moved && h == hz_home.end()) continue;
         if(ac->get_obj_n() && u6ol_dead_proxy(*m, a, ac)) continue;
-        if(ac->u6_status_byte() != m->astat[a] && (same[a] || moved)) ac->u6_set_status_byte(m->astat[a]);
+        if(ac->u6_status_byte() != live_status(ac) && (same[a] || moved)) ac->u6_set_status_byte(live_status(ac));
         if(!wt_moved() && same[a] && ac->get_worktype() != wt[a]) ac->u6_set_worktype_byte(wt[a]);
         if((m->flags[a] & 0x18) || (!moved && h == hz_home.end())) continue;
         if(!same[a] && !kept) { stop("step formation: a number of the roster whose actor was not at its record moved (more than 16 in the party)"); break; }
@@ -19346,8 +19362,6 @@ int U6ObjListBridge::consume(Obj *k, int rule)
     for(size_t i = 0; i < kids.size(); i++)
         if(!rec_obj[kids[i]])
             { stop("consume: a record inside it has no object"); return -1; }
-    if(on_map && !kids.empty())
-        { stop("consume: on the map with records inside (0x1AC65 relocates them to its square: not translated)"); return -1; }
     int par = m->parent(r), state = m->flags[r] & 0x18;
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     bool ok = t->del(r);
@@ -19355,8 +19369,9 @@ int U6ObjListBridge::consume(Obj *k, int rule)
     if(!ok || t->pred_fail || t->ub_events || t->uninit || t->hang)
         why = "consume: undefined behaviour deleting it in the model";
     for(size_t i = 0; i < kids.size() && !why; i++)
-        if(t->parent(kids[i]) != par || (t->flags[kids[i]] & 0x18) != state)
-            why = "consume: a record inside it does not go to its parent";
+        if(on_map ? (t->flags[kids[i]] & 0x18) != 0 || t->X(kids[i]) != m->X(r) || t->Y(kids[i]) != m->Y(r) || t->Z(kids[i]) != m->Z(r)   // plan 131 U7: 0x1B26F
+                  : t->parent(kids[i]) != par || (t->flags[kids[i]] & 0x18) != state)
+            why = "consume: a record inside it does not go to its parent / its square";
     delete t;
     if(why)
         { stop(why); return -1; }
@@ -19373,16 +19388,36 @@ int U6ObjListBridge::consume(Obj *k, int rule)
         // [U6 orig] 0x1B59D keeps the flags outside the location bits: no stacking, take / temporary bits kept
         uint8 keep = o->status & (OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY);
         om->unlink_from_engine(o);
-        if(holder) holder->inventory_add_object_nostack(o);
+        if(on_map)
+        {   // [U6 orig] plan 131 U7: 0x1B26F - each at its square's head, the first one first (a type 0x165 loses its frame there)
+            o->x = k->x; o->y = k->y; o->z = k->z; o->frame_n = m->objw[kids[i]] >> 10;
+            o->status = (o->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | keep;
+            om->add_obj(o, OBJ_ADD_TOP);
+        }
+        else if(holder) holder->inventory_add_object_nostack(o);
         else om->moveto_container(o, pobj, false);
         o->status = (o->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | keep;
     }
+    const int sx = k->x, sy = k->y, sz = k->z;
     om->unlink_from_engine(k);
     delete_obj(k);
     txn_end();
     bind_events();                                       // the thing's 'D'
     destroyed_bound.erase(k);
     verify();
+    if(shadow && on_map && !kids.empty())
+    {   // the last one placed is the square's first record and nuvie's top thing, and so on down
+        U6LList *sq = om->get_obj_list(sx, sy, sz);
+        U6Link *l = sq ? sq->end() : NULL;
+        std::unique_ptr<U6ObjList::Mem> q(new U6ObjList::Mem(*m));   // (the live square cursor stays)
+        int c = q->first_at(sz, sy, sx, m->tf2tab, m->bttab);
+        for(size_t i = kids.size(); i-- > 0; l = l->prev, c = q->next_at())
+        {
+            while(c >= 0 && (c < 0x100 || q->X(c) != sx || q->Y(c) != sy)) c = q->next_at();
+            if(c != kids[i] || !l || l->data != rec_obj[c])
+                { stop("consume: the square's order differs from the model's after the spill"); break; }   // (k is gone: done all the same)
+        }
+    }
     return 1;
 }
 
@@ -22066,9 +22101,11 @@ bool U6ObjListBridge::rest_tick(bool palette)
 
 U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pending, bool explicit_call)
 {
-    if(only_pending && !effect_pending()) return EFFECTS_DONE; // 12CB6's complete no-op, including inside a transaction
-    if(!effect_pending() && !effects_enabled && !effects_quake) return EFFECTS_DONE;
-    if(!shadow || cmd_on || !txns.empty() || (effect_depth && !explicit_call)) return EFFECTS_NOT_READY;
+    // plan 131 U3: the gathering's own passes made the picture and put ds:17B0 back to 0 - nuvie's redraw of it is no pass of the original's
+    const bool again=run_redraw && !effect_pending(), rest=!only_pending && (effect_pending() || effects_enabled || effects_quake);
+    if(only_pending && !effect_pending() && !again) return EFFECTS_DONE; // 12CB6's complete no-op, including inside a transaction
+    if(!effect_pending() && !rest && !again) return EFFECTS_DONE;
+    if(!shadow || cmd_on || !txns.empty() || (effect_depth && !explicit_call)) return again && !rest ? EFFECTS_DONE : EFFECTS_NOT_READY;
     effects_frame_owned=true;
     Game *g=Game::get_game(); Actor *p=g->get_player()->get_actor();
     uint16 level=0; g->get_map_window()->get_word_level(&level);
@@ -22085,9 +22122,30 @@ U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pendin
         ~Phase() { --depth; b->effect_end(); }
     } phase(this,effects_phase_depth);
     EffectsHost host(this);
+    if(again)
+    {
+        g->get_map_window()->updateBlacking();
+        if(!effect_render(true,true)) { effects_note_refused(); return EFFECTS_REFUSED; }
+    }
+    const bool redrawn=again || effect_pending();
     bool done=U6Effects::dispatch(host,only_pending);
-    if(done && host.alive()) return EFFECTS_DONE;
+    if(done && host.alive()) { if(redrawn) run_redraw=false; return EFFECTS_DONE; }
     effects_note_refused(); return EFFECTS_REFUSED;
+}
+
+/* [U6 orig] plan 131 U5: 0x12E6F - a creature hatched onto a swamp: 0x12CB6 at once, inside 0x366B0. Its 0x18F86 walks the area list
+ * with the cursor of the egg selection 0x36D4E, which ends there. Nothing of the hatch is half done here (0x1B26F has moved the
+ * record), so its open transactions wait aside; anything but a hatch's own is left to effect_dispatch */
+U6ObjListBridge::EffectsResult U6ObjListBridge::effect_flush_hatch()
+{
+    if(!shadow || cmd_on || !effect_pending() || !in_txn(U6OL_EGG)) return EFFECTS_NOT_READY;
+    for(size_t i=0;i<txns.size();i++)
+        if(txns[i].kind!=U6OL_EGG && txns[i].kind!=U6OL_MOVE && txns[i].kind!=U6OL_FACE) return EFFECTS_NOT_READY;
+    const unsigned gen=model_generation;
+    std::vector<Txn> open; open.swap(txns);
+    const EffectsResult r=effect_dispatch(true,true);
+    if(shadow && model_generation==gen) open.swap(txns);
+    return r==EFFECTS_NOT_READY ? EFFECTS_REFUSED : r;
 }
 
 bool U6ObjListBridge::volcano_turn(unsigned gen)
@@ -23544,6 +23602,18 @@ void U6ObjListBridge::ambient_past_byte(int n, uint8 v)
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST past byte N %d v %d unknown %d\n", n, v, U6Ambient::past_unknown());
 }
 
+/* [U6 orig] plan 131 U2: the end of 0x12C6C (0x37345) in the passes of 0x183B2 / 0x185BE, with the list 0x1CB82 has just made there */
+bool U6ObjListBridge::run_sound()
+{
+    if(!effects_enabled) return true;                    // ds:0340
+    struct Phase {
+        U6ObjListBridge *b; unsigned &depth;
+        Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+        ~Phase() { --depth; b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    return effect_sound();
+}
+
 bool U6ObjListBridge::effect_sound()
 {
     if(!ambient_ready()) return false;
@@ -23648,7 +23718,7 @@ int U6ObjListBridge::view_available(uint8 a, const char *site)
         return -1;
     Game *game = Game::get_game();
     Actor *o = game->get_actor_manager()->get_actor(a);
-    uint8 st = o ? o->u6_status_byte() : m->astat[a];
+    uint8 st = o ? model_status(o) : m->astat[a];
     uint16 cx, cy;
     game->get_map_window()->u6_effect_centre(cx, cy);
     bool aboard = game->get_player()->u6_aboard(); // plan 109 S15b-2b: 0x1EE0E's 2C54 == 8E50 (the runtime alias too)
@@ -23799,7 +23869,7 @@ void U6ObjListBridge::view_payload(U6ObjList::Mem &trial, uint8 *mf)
         // Original object flags of map records remain authoritative; refresh live actor payload only.
         if(o && o->get_obj_n() && trial.objw[a] && !u6ol_dead_proxy(trial,a,o))
         {
-            trial.astat[a]=o->u6_status_byte();
+            trial.astat[a]=model_status(o);
             // (plan 109 §393: an F4c-1 A record's flags byte is the block object's, not the hidden member's)
             if(!f4c_contained.count(a))
             trial.flags[a]=(trial.flags[a]&0x18)|(o->u6_obj_flags_byte()&~0x18);
@@ -23933,18 +24003,19 @@ bool U6ObjListBridge::view_light_now(uint8 *out)
 
 /* [U6 orig] plan 113m M3: 0x1CB82 (full: 0x18F86) inside a teleport's walk / formation - the view tables from the run's own records,
  * movement flags and centre (nuvie's actors get them at the end). A mirror's frame is left to nuvie's next frame */
-bool U6ObjListBridge::run_view(const U6ObjList::Mem &x, U6Render::State &state, uint8 *mf, uint16 cx, uint16 cy, bool full)
+bool U6ObjListBridge::run_view(const U6ObjList::Mem &x, uint8 *mf, uint16 cx, uint16 cy, bool full)
 {
     if(!shadow) return false;
     if(view_ds.empty()) return true;
+    U6Render::State &state = render_state;               // plan 131 U2: the live one - the sound list, a musician's tune (its draw here)
     state.mirror_alt = code_changed(0x14EDB, 0x08);      // plan 113s S3c-2
     std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(x));
     trial->uninit = trial->pred_fail = trial->hang = trial->head_hang = trial->area_hang = false; trial->ub_events = 0;
     view_inputs(*trial, &view_ds[0], cx, cy);
     if(!shadow) return false;                            // (view_tables stopped)
     U6Layer::Mem lm = { &view_ds[0], view_seg, this };
-    RenderHost none;
-    if(full) U6View::frame(*trial, state, mf, none, lm, false); else U6View::render(*trial, state, mf, none, lm, false);
+    RenderHost host;
+    if(full) U6View::frame(*trial, state, mf, host, lm); else U6View::render(*trial, state, mf, host, lm);
     if(tile_alt && tile_sight()) { tile_tables_make(); if(!shadow) return false; }   // plan 113s S3c-8
     return !(trial->uninit || trial->pred_fail || trial->hang || trial->head_hang || trial->area_hang || trial->ub_events);
 }
@@ -23958,7 +24029,8 @@ void U6ObjListBridge::view_tile(int mode, int row, int col, int tile)
     U6Layer::insert(lm, (uint16)mode, (uint16)row, (uint16)col, (uint16)tile);
 }
 
-bool U6ObjListBridge::effect_render(bool full)
+// (own, plan 131 U3: nuvie's redraw where the original has no pass: the sound list and the musician's tune stay as they are)
+bool U6ObjListBridge::effect_render(bool full, bool own)
 {
     if(!shadow || cmd_on || !txns.empty()) return false;
     const unsigned gen=model_generation;
@@ -24017,6 +24089,7 @@ bool U6ObjListBridge::effect_render(bool full)
     // No GUI callbacks in this prefix. Apply validated words/query/list before the original final RNG call.
     if(!shadow || gen!=model_generation) return false;
     *m=*trial;
+    const U6Render::State was=render_state;
     render_state=next;
     if(!vtrial.empty()) view_ds.swap(vtrial);
     if(full) Game::get_game()->get_map_window()->updateAmbience();   // plan 116a / 117: nuvie's own light map at the same moment
@@ -24038,11 +24111,12 @@ bool U6ObjListBridge::effect_render(bool full)
     if(!full && !view_ds.empty() && U6Layer::rw(&view_ds[0],0x5E8) && view_rdumps < view_dump_max(4))
         { view_dump("post",view_ds,*m,NULL,"U6_VIEW_DUMP_RENDER",view_rdumps); view_rdumps++; }
     RenderHost host;
-    U6Render::finish(render_state,out,host);
+    if(own) render_state=was; else U6Render::finish(render_state,out,host);
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr,"U6OBJLIST renderer: list %u musician %u song %u selection %u writes %u\n",
                 (unsigned)render_state.list.count,(unsigned)render_state.musician,(unsigned)render_state.song,
                 (unsigned)render_state.selection,(unsigned)out.writes.size());
+    if(full) run_redraw=false;                           // plan 131 U3: this is the redraw a gathering's run left due
     return shadow && gen==model_generation;
 }
 

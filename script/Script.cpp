@@ -7826,6 +7826,11 @@ static int nscript_party_u6_control_fixup(lua_State *L)
 		if(g->get_player()->u6_cast_win) g->get_party()->u6_window_fixup(true);
 		return 0;
 	}
+	if(lua_toboolean(L, 2))                               // plan 131 U14: aboard, record 0's bits before 0x2A86A (outside that window)
+	{
+		g->get_party()->u6_aboard_bits();
+		return 0;
+	}
 	g->get_party()->u6_control_fixup();
 	return 0;
 }
@@ -11098,7 +11103,8 @@ static int nscript_u6_effects_flush(lua_State *L)
 {
     U6ObjListBridge *b=U6ObjListBridge::get();
     if(Game::get_game()->get_game_type()!=NUVIE_GAME_U6 || !b->active()) { lua_pushboolean(L,true); return 1; }
-    U6ObjListBridge::EffectsResult result=b->effect_dispatch(true,true);
+    U6ObjListBridge::EffectsResult result=b->effect_flush_hatch();   // plan 131 U5: inside a hatch, at once
+    if(result==U6ObjListBridge::EFFECTS_NOT_READY) result=b->effect_dispatch(true,true);
     // plan 109i-12: a tile effect (0x12CCD) inside a still open command / transaction (mounting, leaving a vehicle,
     // a hatch) leaves the pending flush to the next one as before, instead of stopping (residual order difference)
     if(result==U6ObjListBridge::EFFECTS_NOT_READY && lua_toboolean(L,1)) { lua_pushboolean(L,true); return 1; }

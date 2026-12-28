@@ -714,6 +714,7 @@ friend class Magic; // FIXME
  int u6_tab_before(const SDL_Event *e); // (-1: no TAB)
  void u6_tab_after(int before, unsigned screens);
  Obj *u6_look_part(int x, int y, int z); // plan 129
+ bool u6_look_unseen(Actor *actor); // plan 131 U4
  Actor *u6_pick_man(int x, int y, int z, Actor *found); // plan 128: of several on the square the one 0x2B8E1 names
  bool u6_map_pick_rec(int x, int y, int z); // 0x15747's map branch on the model (kept when the model cannot say: false)
  void u6_pick_command(char cmd); // §246: Get 0x30F85 / Use 0x35809 / Look 0x302F7's own B6B3 changes on the model

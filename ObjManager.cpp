@@ -2238,11 +2238,16 @@ void ObjManager::u6_update(uint16 x, uint16 y, uint16 z, bool teleport)
  bridge->txn_end();
  bridge->leader_update(x, y, z); // the shadow model does the same window / refresh (plan 28 2a-3a)
  if(!current()) return;
+ // [U6 orig] plan 131 U8: 0x18146 selects the eggs (0x18357) and sees to the moongates (0x1835C) before it writes ds:17B0 = 1
+ // [U6 orig] (0x18361): what hatches on a harmful square asks for a frame only when the word was set before (0x12E6F)
+ const bool asked = bridge->active();
+ if(asked) bridge->effect_pending(bridge->model().pend0);
  if(refresh)
    egg_manager->u6_spawn_eggs(x, y, z, false);
  if(!current()) return;
  Game::get_game()->get_weather()->update_moongates();
  if(!current()) return;
+ if(asked) bridge->effect_pending(1);
  if(teleport)
    egg_manager->u6_spawn_eggs(x, y, z, true);
  if(!current()) return;

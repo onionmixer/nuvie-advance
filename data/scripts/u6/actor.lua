@@ -272,6 +272,15 @@ function actor_int_check(defender, attacker)
 
 end
 
+-- [U6 orig] plan 131 U12: the status bit 0x80 - record 0 has it while it is the vehicle the party is aboard (0x2722E writes 0xC0);
+-- nuvie's actor 0 leaves it out (U6ObjListBridge::vehicle_rec0_stats)
+local function u6_party_bit(actor)
+   if actor.in_party == true then return true end
+   if actor.actor_num ~= 0 or not u6_is_aboard() then return false end
+   local n = actor.obj_n
+   return n == 0x19c or n == 0x19e or n == 0x19f or n == 0x1a7
+end
+
 function subtract_movement_pts(actor, pts)
    if actor.obj_n == 0x1af then pts = math.floor(pts / 2) end --if horse with rider
     
@@ -280,7 +289,7 @@ function subtract_movement_pts(actor, pts)
    -- [U6 orig] CHAOTIC then pts = pts * 2 } else pts = pts / 2; then minimum 1. No spell in the shipped game
    -- [U6 orig] is known to set timers 7/10 (only the generic decrement at 0x13305:33 writes them), so this
    -- [U6 orig] normally changes nothing, but it is the original rule.
-   if timer_get(10) == 0 or actor.in_party == false then
+   if timer_get(10) == 0 or not u6_party_bit(actor) then
       if timer_get(7) ~= 0 and (actor.align == ALIGNMENT_EVIL or actor.align == ALIGNMENT_CHAOTIC) then
          pts = pts * 2
       end
@@ -2919,7 +2928,7 @@ end
 -- [U6 orig] dispatch (0x29BDA head). alignment GOOD for party members; worktype = combat_mode when the
 -- [U6 orig] combat flag (objlist 0x1C69) is set, else NOTHING in solo mode (0x1C6A != 0xFF), else FOLLOW.
 function actor_u6_reassert_party_state(actor)
-	if actor.in_party == true then
+	if u6_party_bit(actor) then
 		actor.align = ALIGNMENT_GOOD
 	end
 	if party_is_in_combat_mode() then
@@ -4466,7 +4475,7 @@ function perform_worktype(actor)
    
    -- [U6 orig] plan 109 schedule S6c-2: with the machine live, 0x29BDA for the schedule worktypes (0x81, 0x83..0x86) runs
    -- [U6 orig] in the bridge in its own order (no party pre-call needed: a party member keeps nuvie's path)
-   if u6_sched_live() and actor.wt >= 0x81 and actor.wt <= 0x86 and not (actor.in_party == true and actor.charmed == false) then
+   if u6_sched_live() and actor.wt >= 0x81 and actor.wt <= 0x86 and not (u6_party_bit(actor) and actor.charmed == false) then
       if not u6_sched_live("dispatch", actor.actor_num) then return false end
       return
    end
@@ -4482,7 +4491,7 @@ function perform_worktype(actor)
    -- [U6 orig] through remove_charm (0x2B04E) on EVERY dispatch - alignment back to GOOD and worktype back to
    -- [U6 orig] combat_mode (combat flag set) / NOTHING (solo mode) / FOLLOW (party mode) - before the worktype
    -- [U6 orig] table lookup. So e.g. a fear/flee worktype on a party member lasts a single dispatch.
-   if actor.in_party == true and actor.charmed == false then
+   if u6_party_bit(actor) and actor.charmed == false then
       actor_u6_reassert_party_state(actor)
    end
 
@@ -4900,6 +4909,7 @@ end
 function actor_avatar_death(nopump)
 	if avatar_reviving then return false end
 	avatar_reviving = true
+	party_u6_control_fixup(false, true) -- [U6 orig] plan 131 U14: 0x2A8DA clears the vehicle's bits before 0x2A86A
 	local ok, result = pcall(avatar_death_body, nopump)
 	avatar_reviving = false
 	if not ok then
