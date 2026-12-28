@@ -129,7 +129,7 @@ private:
 	LangCatalog *lang; // plan 137: the texts of the scenes in the language of the configuration, and its letters (NULL: English)
 	LangFont *lang_font;
 	int char_width(uint32 cp, bool utf8) const;
-	bool lang_row(CSImage *image, const std::string &text, uint8 colour, const struct LangRow &row);
+	bool lang_button(CSImage *image, const std::string &text);
 	void draw_lang_char(CSImage *image, uint32 cp, int x, int y, uint8 color, bool note = true);
 	// plan 138: the letters in the pictures, for the 16 x 16 ones over the window. All the pictures share the record: a letter is
 	// known by its place in its picture and the 64 colours there

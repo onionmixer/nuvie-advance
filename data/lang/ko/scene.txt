@@ -135,11 +135,6 @@ I {n} days	{n}일
 I Prophet, in {s}.	{s} 만에 완수하였소.
 I Report thy feat unto Lord British at Origin	그대의 위업을 오리진 시스템즈의
 I Systems!	로드 브리티시에게 알리시오!
-G mainmenu.shp 0 0	도입부(I)
-G mainmenu.shp 0 1	캐릭터 만들기(C)
-G mainmenu.shp 0 2	캐릭터 옮겨 오기(T)
-G mainmenu.shp 0 3	제작진(A)
-G mainmenu.shp 0 4	여정 계속(J)
 G vellum1.shp 1 0	옮기기(T)
 G vellum1.shp 2 0	새 이름(N)
 G vellum1.shp 3 0	성별(S)

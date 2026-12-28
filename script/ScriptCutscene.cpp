@@ -2071,34 +2071,24 @@ void ScriptCutscene::lang_snapshot(U6Shape *shp)
 	}
 }
 
-/* Plan 137: letters that are part of a picture, in the language of the configuration (scene.txt: "G <file> <picture> <row>"). The
- * picture is changed as it is loaded; its size, its border and the set of its colours - the fades take a step for each - stay.
- *  - the main menu: five rows, each of a colour of its own (the script lights the chosen one through the palette) with a light
- *    edge at the upper left and a dark one at the lower right, on stone; the letters twice as large
- *  - the buttons of the character maker: the letter to be pressed in another colour (here: the Latin letters); the letters and their
- *    edge change colours, the dark one is easier to read in letters of many strokes */
-struct LangRow
-{
-	uint8 ground, light, shade; // light: 0 = none
-	sint8 shade_x, shade_y;
-	uint8 scale;
-	uint8 key;                  // the colour of Latin letters (0: as the others)
-	bool swapped;               // the letters in the shade's colour, the shade in the letters'
-};
-
-/* the row whose letters have this colour: they go, and the text comes into their middle. false: no such letters */
-bool ScriptCutscene::lang_row(CSImage *image, const std::string &text, uint8 colour, const LangRow &row)
+/* Plan 137: letters that are part of a picture, in the language of the configuration (scene.txt: "G <file> <picture> 0"): the buttons
+ * of the character maker. The picture is changed as it is loaded; its size, its border and the set of its colours - the fades take a
+ * step for each - stay. The letter to be pressed has another colour (here: the Latin letters); the letters and their edge change
+ * colours, the dark one is easier to read in letters of many strokes. The main menu stays as it is in every language (plan 140).
+ * false: no letters there */
+bool ScriptCutscene::lang_button(CSImage *image, const std::string &text)
 {
 	uint16 w16, h16;
 	image->shp->get_size(&w16, &h16);
 	const int w = w16, h = h16;
 	unsigned char *data = image->shp->get_data();
 	const std::vector<uint8> before(data, data + w * h);
+	const uint8 ground = 64, letter_colour = 54, edge = 61, key = 12; // of the original's picture (55: a few pixels of its letters)
 	int x0 = w, x1 = -1, y0 = h, y1 = -1;
 
 	for(int y = 0; y < h; y++)
 		for(int x = 0; x < w; x++)
-			if(before[y * w + x] == colour || (row.key && before[y * w + x] == row.key))
+			if(before[y * w + x] == letter_colour || before[y * w + x] == key)
 			{
 				x0 = std::min(x0, x); x1 = std::max(x1, x);
 				y0 = std::min(y0, y); y1 = std::max(y1, y);
@@ -2106,23 +2096,19 @@ bool ScriptCutscene::lang_row(CSImage *image, const std::string &text, uint8 col
 					for(int i = std::max(x - 2, 0); i <= std::min(x + 2, w - 1); i++)
 					{
 						const uint8 c = before[j * w + i];
-						if(c == colour || c == row.shade || (row.light && c == row.light) || (row.key && (c == row.key || c == colour + 1))) // (55: a few pixels of the buttons' letters)
-							data[j * w + i] = row.ground;
+						if(c == letter_colour || c == edge || c == key || c == 55)
+							data[j * w + i] = ground;
 					}
 			}
 	if(x1 < 0)
 		return false;
 
-	const int s = row.scale;
-	const uint8 shade = row.swapped ? colour : row.shade;
 	const LangLetters::Pixels px8 = { data, w, 1, w, h };
 	std::vector<LangSeen> drawn; // plan 138
-	const int left = (x0 + x1 + 1 - lang_width(text) * s) / 2, top = (y0 + y1 + 1 - 8 * s) / 2;
-	for(int pass = 0; pass < 3; pass++) // the light edge, the dark one, the letters
+	const int left = (x0 + x1 + 1 - lang_width(text)) / 2, top = (y0 + y1 + 1 - 8) / 2;
+	for(int pass = 0; pass < 2; pass++) // the edge at the lower left, the letters
 	{
-		if(pass == 0 && !row.light)
-			continue;
-		const int dx = pass == 0 ? -1 : pass == 1 ? row.shade_x : 0, dy = pass == 0 ? -1 : pass == 1 ? row.shade_y : 0;
+		const int dx = pass == 0 ? -1 : 0, dy = pass == 0 ? 1 : 0;
 		int x = left;
 		uint32 cp;
 		for(size_t i = 0; i < text.length();)
@@ -2134,8 +2120,7 @@ bool ScriptCutscene::lang_row(CSImage *image, const std::string &text, uint8 col
 			memset(letter.get_data(), 0, cw * 8);
 			CSImage small(&letter);
 			draw_lang_char(&small, cp, 0, 0, 1, false);
-			const uint8 *large = cp > 0x7F && lang_font && lang_font->has(cp) ? screen->large_letter(cp) : NULL; // (plan 138: twice as large as they are, or to be shown over them)
-			if(large && s == 1 && pass == 2)
+			if(pass == 1 && cp > 0x7F && lang_font && lang_font->has(cp) && screen->large_letter(cp)) // (plan 138: to be shown over it)
 			{
 				LangSeen seen;
 				seen.x = x; seen.y = top; seen.cp = cp;
@@ -2143,19 +2128,18 @@ bool ScriptCutscene::lang_row(CSImage *image, const std::string &text, uint8 col
 					drawn.push_back(seen);
 			}
 			const bool latin = (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
-			const uint8 c = pass == 0 ? row.light : pass == 1 ? shade : latin && row.key ? row.key : row.swapped ? row.shade : colour;
-			for(int j = 0; j < 8 * s; j++)
-				for(int k = 0; k < cw * s; k++)
+			const uint8 c = pass == 0 ? letter_colour : latin ? key : edge;
+			for(int j = 0; j < 8; j++)
+				for(int k = 0; k < cw; k++)
 				{
 					const int px = x + k + dx, py = top + j + dy;
-					const bool dot = large && s == 2 ? large[j * 2 + k / 8] >> (7 - k % 8) & 1 : letter.get_data()[j / s * cw + k / s] != 0;
-					if(dot && px >= 2 && px < w - 2 && py >= 2 && py < h - 2)
+					if(letter.get_data()[j * cw + k] && px >= 2 && px < w - 2 && py >= 2 && py < h - 2)
 						data[py * w + px] = c;
 				}
-			x += cw * s;
+			x += cw;
 		}
 	}
-	// a colour that went away altogether: one pixel of the shade gets it
+	// a colour that went away altogether: one pixel of the edge gets it
 	bool had[256] = { false }, has[256] = { false };
 	for(int i = 0; i < w * h; i++)
 	{
@@ -2165,7 +2149,7 @@ bool ScriptCutscene::lang_row(CSImage *image, const std::string &text, uint8 col
 	for(int c = 0, i = 0; c < 256; c++)
 		if(had[c] && !has[c])
 		{
-			while(i < w * h && data[i] != shade)
+			while(i < w * h && data[i] != letter_colour)
 				i++;
 			if(i < w * h)
 				data[i++] = c;
@@ -2180,19 +2164,13 @@ bool ScriptCutscene::lang_row(CSImage *image, const std::string &text, uint8 col
 
 void ScriptCutscene::lang_picture(CSImage *image, const char *filename, int idx)
 {
-	static const uint8 menu[5] = { 14, 33, 34, 35, 36 };
-	static const LangRow stone = { 21, 24, 18, 1, 1, 2, 0, false }, button = { 64, 0, 61, -1, 1, 1, 12, true };
-	if(!lang || !filename || !image)
+	char place[64];
+	std::string text;
+	if(!lang || !filename || !image || strcmp(filename, "vellum1.shp") != 0)
 		return;
-	const bool is_menu = !strcmp(filename, "mainmenu.shp");
-	for(int r = 0; r < (is_menu ? 5 : 1); r++)
-	{
-		char place[64];
-		std::string text;
-		snprintf(place, sizeof(place), "%s %d %d", filename, idx, r);
-		if(lang->picture(place, text))
-			lang_row(image, text, is_menu ? menu[r] : 54, is_menu ? stone : button);
-	}
+	snprintf(place, sizeof(place), "%s %d 0", filename, idx);
+	if(lang->picture(place, text))
+		lang_button(image, text);
 }
 
 uint16 ScriptCutscene::draw_lang_string(CSImage *image, const std::string &text, uint16 x, uint16 y, uint8 color)
