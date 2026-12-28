@@ -212,6 +212,7 @@ class MapWindow: public GUI_Widget
  void u6_flight_over(int x, int y, int x1, int y1);
  void u6_flight_rect(int x, int y, int x1, int y1); // plan 127: one rectangle around all the tiles of a flight (ds:ECBC-ECC2)
  void u6_flight_dry(const unsigned char *data, int x, int y); // [U6 orig] plan 127: the pixels 0x37CBD / 0x37BBB draw over the rain
+ bool plain_picture; // plan 139: the map is being drawn to be copied: without nuvie's own notices
  std::vector<uint8> u6_flight_seen, u6_flight_screen, u6_flight_back; // plan 128: the screen before a flight, as it is now, 0x1297E(0)'s buffer
  bool u6_flight_drawn = false;
  bool u6_flight_take(std::vector<uint8> &buf);
@@ -368,6 +369,7 @@ class MapWindow: public GUI_Widget
 
  unsigned char *make_thumbnail();
  void free_thumbnail();
+ bool is_plain_picture() const { return plain_picture || !u6_flight_seen.empty(); }
  SDL_Surface *get_sdl_surface();
  SDL_Surface *get_sdl_surface(uint16 x, uint16 y, uint16 w, uint16 h);
  SDL_Surface *get_roof_tiles() { return roof_tiles; }

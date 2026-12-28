@@ -153,6 +153,7 @@ MapWindow::MapWindow(Configuration *cfg, Map *m): GUI_Widget(NULL, 0, 0, 0, 0)
  freeze_blacking_location = false;
  enable_blacking = true;
 
+ plain_picture = false;
  new_thumbnail = false;
  thumbnail = NULL;
  overlay = NULL;
@@ -3688,7 +3689,9 @@ unsigned char *MapWindow::make_thumbnail()
 
  new_thumbnail = true;
 
+ plain_picture = true;
  GUI::get_gui()->Display(); // this calls MapWindow::display() which in turn calls create_thumbnail(). :-)
+ plain_picture = false;
 
  return thumbnail;
 }
@@ -3743,7 +3746,9 @@ SDL_Surface *MapWindow::get_sdl_surface(uint16 x, uint16 y, uint16 w, uint16 h)
  unsigned char *screen_area;
  SDL_Rect copy_area = { (Sint16)(area.x + x), (Sint16)(area.y + y), w, h };
 
+ plain_picture = true;
  GUI::get_gui()->Display();
+ plain_picture = false;
  screen_area = screen->copy_area(&copy_area);
 
  new_surface = screen->create_sdl_surface_8(screen_area, copy_area.w, copy_area.h);

@@ -151,7 +151,8 @@ void AnimManager::display(bool top_anims)
         AnimIterator i = anim_list.begin();
         while(i != anim_list.end())
         {
-            if(!(front && (*i)->u6_front()) && !(*i)->cancelled && (*i)->running && (*i)->updated && ((top_anims && (*i)->top_anim) || !(*i)->top_anim))
+            if(!(front && (*i)->u6_front()) && !(*i)->cancelled && (*i)->running
+               && ((*i)->top_anim ? top_anims && !map_window->is_plain_picture() : (*i)->updated)) // plan 139: a notice stays over every drawing of the map, not only the first one after an update; no copy of the map has it
             {
                 (*i)->display();
                 (*i)->updated = false;
