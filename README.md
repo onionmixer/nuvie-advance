@@ -45,6 +45,12 @@ build/nuvie u6
 
 The other settings, the keys and the scalers are described in [Nuvie's own README](README.nuvie.md).
 
+## The Korean translation
+
+The translation has a repository of its own: [nuvie-advance-u6_translation](https://github.com/onionmixer/nuvie-advance-u6_translation). It holds the conversations
+beside the original English, the glossary and the notes on each character's way of speaking. The game does not need it: what the game
+reads is already in `data/lang/ko`. Please report mistakes in the translation there, and problems of the game here.
+
 ## 한국어
 
 Ultima VI를 원본에 더 가깝게, 그리고 한국어로 즐길 수 있게 만든 [Nuvie](https://github.com/nuvie/nuvie) 포크입니다.
@@ -62,6 +68,9 @@ Ultima VI를 원본에 더 가깝게, 그리고 한국어로 즐길 수 있게 �
 3. `build/nuvie u6`로 시작합니다.
 
 한/영 전환은 Shift+Space입니다. 설정의 `config/input/input_method_toggle`로 바꿀 수 있습니다.
+
+**번역**은 [nuvie-advance-u6_translation](https://github.com/onionmixer/nuvie-advance-u6_translation) 저장소에서 따로 관리합니다. 게임에 필요한 글은 이미 `data/lang/ko`에
+들어 있으므로 따로 받지 않아도 됩니다. 틀린 번역은 그 저장소에, 게임의 문제는 이 저장소에 알려 주세요.
 
 ## Licences
 
