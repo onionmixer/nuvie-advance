@@ -48,6 +48,7 @@
 #include "FontManager.h"
 #include "LangCatalog.h"
 #include "LangEngine.h"
+#include "LangText.h"
 #include "ViewManager.h"
 #include "PortraitView.h"
 #include "EffectManager.h"
@@ -224,6 +225,13 @@ Game::~Game()
 /* [U6 orig] plan 112w, main 0x11F06-0x11F5A: a savegame with no character (ds:2CCB 0). The screen has its frame and the
  * command icons only (0x11E93-0x11ED1); the message, a key or a button (0x17099), then ultima6.exe runs again. Returns
  * true for that, false when the window is closed */
+std::string Game::lang_menu(const std::string &english)
+{
+ LangEngine *engine = lang_catalog && game_type == NUVIE_GAME_U6 ? lang_catalog->engine() : NULL;
+ const std::string text = engine ? engine->menu(english) : english;
+ return text == english ? english : LangText::valid(text);
+}
+
 LangEngine *Game::lang_engine()
 {
  LangEngine *engine = lang_catalog ? lang_catalog->engine() : NULL;

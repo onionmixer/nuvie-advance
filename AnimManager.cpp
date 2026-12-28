@@ -233,8 +233,11 @@ void AnimManager::drawTile(Tile *tile, uint16 x, uint16 y)
                    tile->transparent, &viewport);
 }
 
-void AnimManager::drawText(Font *font, const char *text, uint16 x, uint16 y)
+void AnimManager::drawText(Font *font, const char *text, uint16 x, uint16 y, bool utf8)
 {
+	if(utf8)
+		font->drawUtf8(viewsurf, text, mapwindow_x_offset+x, mapwindow_y_offset+y, font->getDefaultColor());
+	else
 	font->drawString(viewsurf, text, mapwindow_x_offset+x, mapwindow_y_offset+y);
 }
 
@@ -541,8 +544,9 @@ uint16 HitAnim::callback(uint16 msg, CallBack *caller, void *msg_data)
 
 /*** TextAnim ***/
 
-TextAnim::TextAnim(std::string t, MapCoord loc, uint32 dur)
+TextAnim::TextAnim(std::string t, MapCoord loc, uint32 dur, bool is_utf8)
 {
+	utf8 = is_utf8;
 	px = loc.x;
 	py = loc.y;
 	duration = dur;
@@ -561,7 +565,7 @@ void TextAnim::display()
 	if(is_paused())
 		return;
 
-	anim_manager->drawText(font, text.c_str(), px, py);
+	anim_manager->drawText(font, text.c_str(), px, py, utf8);
 }
 
 uint16 TextAnim::callback(uint16 msg, CallBack *caller, void *msg_data)

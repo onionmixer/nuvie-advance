@@ -68,6 +68,23 @@ int LangFont::find(uint32 cp) const
  return i != code_points.end() && *i == cp ? (int)(i - code_points.begin()) : -1;
 }
 
+void LangFont::drawEdge(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 color) const
+{
+ const uint8 *g = glyph(cp);
+ if(g == NULL)
+   return;
+
+ unsigned char buf[110]; // (a row more than the 10 x 10 used: Screen::blit steps past the last one)
+ memset(buf, 0xff, sizeof(buf));
+ for(int i = 0; i < 64; i++)
+   if(g[i / 8] & (0x80 >> (i % 8)))
+     for(int d = 0; d < 9; d++)
+       buf[(i / 8 + d / 3) * 10 + i % 8 + d % 3] = color;
+
+ const int cx = x == 0, cy = y == 0; // (nothing left of or above the screen)
+ screen->blit(x - 1 + cx, y - 1 + cy, buf + cy * 10 + cx, 8, 10 - cx, 10 - cy, 10, true, NULL);
+}
+
 bool LangFont::drawChar(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 color) const
 {
  const int n = find(cp);

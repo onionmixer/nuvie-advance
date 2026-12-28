@@ -73,6 +73,7 @@ private:
    uint16 drawStringToShape(U6Shape *shp, const char *str, uint16 x, uint16 y, uint8 color);
    uint8 drawCharToShape(U6Shape *shp, uint8 char_num, uint16 x, uint16 y, uint8 color);
 
+   virtual bool get_edge(uint8 *ink, uint8 *edge) { return false; } // plan 136: true: letters of these two colours, a stroke and an edge around it
    virtual uint16 getCharWidth(uint8 c) = 0;
    virtual uint16 getCharHeight() = 0;
    uint16 getStringWidth(const char *str);

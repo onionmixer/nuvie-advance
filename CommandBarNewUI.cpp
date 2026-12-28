@@ -36,6 +36,7 @@
 #include "GameClock.h"
 #include "GamePalette.h"
 #include "CommandBarNewUI.h"
+#include "ViewManager.h"
 #include "Weather.h"
 #include "Party.h"
 #include "Player.h"
@@ -269,8 +270,13 @@ void CommandBarNewUI::Display(bool full_redraw)
     	{
         //display_information();
     	  string infostring(game->get_clock()->get_date_string());
+    	  ViewManager *vm = game->get_view_manager(); // plan 136
+    	  const std::string info = infostring + " " + vm->lang_panel_text("Wind:", false) + vm->lang_panel_text(wind, false);
     	  infostring += " Wind:";
     	  infostring += wind;
+    	  if(info != infostring)
+    	    font->drawUtf8(screen, info, area.x -13, area.y, font->getDefaultColor()), screen->update(area.x > 14 ? area.x - 14 : 0, area.y > 0 ? area.y - 1 : 0, area.w + 28, 10);
+    	  else
     	  font->drawString(screen, infostring.c_str(), area.x -13, area.y); // sort of center
     	}
       }
@@ -291,11 +297,17 @@ void CommandBarNewUI::Display(bool full_redraw)
           font->drawString(screen, "QS", area.x + 2 + btn_size, icon_y_offset + area.y + 2 * btn_size + 4); 
           font->drawString(screen, "QL", area.x + 2 + 2 * btn_size, icon_y_offset + area.y + 2 * btn_size + 4);
       }
+      const std::string caption = game->lang_menu(get_command_name(cur_pos)); // plan 136
+      if(caption != get_command_name(cur_pos))
+        font->drawUtf8(screen, caption, area.x, area.y + icon_y_offset + icon_h * btn_size, font->getDefaultColor());
+      else
       font->drawString(screen, get_command_name(cur_pos), area.x, area.y + icon_y_offset + icon_h * btn_size);
       if(game->get_game_type() == NUVIE_GAME_U6 && !game->is_orig_style())
         screen->update(area.x-13, area.y, area.w+26, area.h); // need to have edges of text update
       else
         screen->update(area.x, area.y, area.w, area.h);
+      if(caption != get_command_name(cur_pos)) // (the edge around the letters: a pixel more)
+        screen->update(area.x > 0 ? area.x - 1 : 0, area.y + icon_y_offset + icon_h * btn_size - 1, area.w + 2, 10);
   //  }
 }
 

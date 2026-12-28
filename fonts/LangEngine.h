@@ -9,6 +9,7 @@
  *    E <English> TAB <text>   a whole line        P <English> TAB <text>   a piece another may follow (or that ends the line)
  *    D <English> TAB <text>   a direction         O <English> TAB <text>   a thing that has no tile
  *    W <English> TAB <text>   another word        N <tile> TAB <text>[|<unit>]   the look.lzd name of a tile, and what it is counted by
+ *    M <English> TAB <text>   a text of nuvie's own menus and notices, the whole of it
  *    X count TAB <text>       a number of things: {o} {n} and {u}, the unit; X unit: the unit of a name without one; X list: between things
  *  English may hold the slots {o} (a thing, with its article or number, or a list of them) {a} (a person or creature) {n} (a number)
  *  {d} (a direction) {s} (another text), and \n; a text has the same slots in any order, and \n \h \e \1{A|B} as in converse.txt.
@@ -37,7 +38,7 @@ class LangEngine
 
  const LangCatalog &lang;
  std::vector<Row> rows;
- std::map<std::string, std::string> directions, things, words;
+ std::map<std::string, std::string> directions, things, words, menus;
  std::map<unsigned int, Name> tiles;                      // as read
  std::map<std::string, Name> names;                       // by the English name, both forms
  std::string count_text, unit, list;
@@ -56,6 +57,7 @@ class LangEngine
   * covered stays behind it, from the byte `tail' of the English on (its length: all is covered) */
  std::string translate(const std::string &english, const std::vector<size_t> &cuts, unsigned int before, size_t &tail) const;
  std::string word(const std::string &english) const;        // a word of a panel (as it is when there is none)
+ std::string menu(const std::string &english) const;        // of nuvie's menus (as it is when there is none)
  std::string name(const std::string &english) const;        // of a person or creature (as it is when there is none)
 
  private:

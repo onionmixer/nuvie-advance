@@ -254,6 +254,7 @@ class Game
  Dither *get_dither()                  { return(dither); } 
  FontManager *get_font_manager()   { return(font_manager); }
  LangCatalog *get_lang_catalog()   { return(lang_catalog); }
+ std::string lang_menu(const std::string &english); // plan 136: a text of nuvie's menus and notices, UTF-8 (as it is when there is none)
  LangEngine *lang_engine(); // plan 136: the engine's texts in that language, with the names they need (NULL: none)
  TileManager *get_tile_manager()   { return(tile_manager); }
  ObjManager *get_obj_manager()     { return(obj_manager); }

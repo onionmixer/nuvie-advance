@@ -43,6 +43,7 @@ class ConvFont : public Font
 
    uint16 getCharWidth(uint8 c);
    uint16 getCharHeight() { return 0; }
+   bool get_edge(uint8 *ink, uint8 *edge) { *ink = 0x50; *edge = 0; return true; } // plan 136: the colours its own letters have most of
    uint16 drawChar(Screen *screen, uint8 char_num, uint16 x, uint16 y,
                  uint8 color);
   protected:

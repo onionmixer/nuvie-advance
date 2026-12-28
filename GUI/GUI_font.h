@@ -9,6 +9,8 @@
 #define GUI_FONT_6X8     1
 #define GUI_FONT_GUMP    2
 
+#include <string>
+
 class GUI_Font
 {
 
@@ -48,6 +50,10 @@ public:
 
   /* yields pixel width and height of a string when printed with this font */
   void TextExtent(const char *text, int *w, int *h, int line_wrap=0);
+
+  /* plan 136: the same for UTF-8 text (a translation), one line: the characters beyond ASCII with the glyphs of the language's font */
+  void Utf8Out(SDL_Surface *context, int x, int y, const std::string &text);
+  int Utf8Width(const std::string &text);
 
   /* yields the center (of width) where the text should be placed or 0 if larger than width */
   uint16 get_center(const char *text, uint16 width);

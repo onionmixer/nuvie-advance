@@ -35,10 +35,11 @@ protected:
 	char *text;
 	GUI_Font *font;
     uint16 max_width; //max line width. No limit if set to 0
+    bool utf8;        // plan 136: text is a translation
 
 public:
 GUI_Text(int x, int y, Uint8 r, Uint8 g, Uint8 b, GUI_Font *gui_font, uint16 line_length);
-GUI_Text(int x, int y, Uint8 r, Uint8 g, Uint8 b, const char *str, GUI_Font *gui_font, uint16 line_length=0);
+GUI_Text(int x, int y, Uint8 r, Uint8 g, Uint8 b, const char *str, GUI_Font *gui_font, uint16 line_length=0, bool is_utf8=false);
 ~GUI_Text();
 
 	/* Show the widget  */

@@ -720,7 +720,8 @@ TextEffect::TextEffect(std::string text) // default somewhat centered on player 
 	loc.x = (loc.x- map_window->get_cur_x() -2)*16;
 	loc.y = (loc.y- map_window->get_cur_y() -1)*16;
 
-	add_anim(new TextAnim(text, loc, 1500));
+	const std::string shown = game->lang_menu(text); // plan 136
+	add_anim(new TextAnim(shown, loc, 1500, shown != text));
 }
 
 /*** TextEffect ***/

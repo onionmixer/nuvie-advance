@@ -29,7 +29,9 @@ class LangFont
 
  bool load(const std::string &filename);
  bool has(uint32 cp) const { return find(cp) >= 0; }
+ const uint8 *glyph(uint32 cp) const { const int n = find(cp); return n < 0 ? NULL : &glyphs[n * 8]; } // its 8 rows, 0x80 = left (NULL: none)
  bool drawChar(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 color) const; // false: no such glyph
+ void drawEdge(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 color) const; // plan 136: the pixels around its strokes
 
  protected:
 

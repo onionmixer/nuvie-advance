@@ -27,6 +27,8 @@
 #include "SDL.h"
 
 #include "nuvieDefs.h"
+#include "Game.h"
+#include "LangText.h"
 #include "GUI_button.h"
 #include "GUI_loadimage.h"
 
@@ -327,7 +329,14 @@ SDL_Surface* GUI_Button::CreateTextButtonImage(int style, const char *text, int 
   buttonFont->SetColoring(0,0,0);
   buttonFont->SetTransparency(1);
   buttonFont->TextExtent(text,&tw,&th);
-  if (tw>(area.w-(4+is_checkable*16)))
+  std::string shown = Game::get_game()->lang_menu(text); // plan 136
+  const bool utf8 = shown != text;
+  if (utf8)
+  {
+    while((tw=buttonFont->Utf8Width(shown))>area.w-(4+is_checkable*16))
+      shown.erase(LangText::offset(shown, LangText::cells(shown)-1));
+  }
+  else if (tw>(area.w-(4+is_checkable*16)))
   {
     int n = (area.w-(4+is_checkable*16))/buttonFont->CharWidth();
     duptext = new char[n+1];
@@ -353,6 +362,7 @@ SDL_Surface* GUI_Button::CreateTextButtonImage(int style, const char *text, int 
     break;
   }
   ty=(area.h-th) >> 1;
+  auto out = [&](int x, int y) { if(utf8 && *text) buttonFont->Utf8Out(img,x,y,shown); else buttonFont->TextOut(img,x,y,text); };
 
   switch (style)
   {
@@ -375,19 +385,19 @@ SDL_Surface* GUI_Button::CreateTextButtonImage(int style, const char *text, int 
     fillrect.x=2; fillrect.y=2;
     fillrect.w=area.w-4; fillrect.h=area.h-4;
     SDL_FillRect(img,&fillrect,color3);
-    buttonFont->TextOut(img,tx,ty,text);
+    out(tx,ty);
     break;
   case BUTTON3D_DOWN:
     fillrect.x=0; fillrect.y=0;
     fillrect.w=area.w; fillrect.h=area.h;
     SDL_FillRect(img,&fillrect,color3);
-    buttonFont->TextOut(img,tx+1,ty+1,text);
+    out(tx+1,ty+1);
     break;
   case BUTTON2D_UP:
     fillrect.x=0; fillrect.y=0;
     fillrect.w=area.w; fillrect.h=area.h;
     SDL_FillRect(img,&fillrect,color3);
-    buttonFont->TextOut(img,tx,ty,text);
+    out(tx,ty);
     break;
   case BUTTON2D_DOWN:
     fillrect.x=0; fillrect.y=0;
@@ -395,7 +405,7 @@ SDL_Surface* GUI_Button::CreateTextButtonImage(int style, const char *text, int 
     SDL_FillRect(img,&fillrect,color4);
     buttonFont->SetTransparency(0);
     buttonFont->SetColoring(BI1_R,BI1_G,BI1_B,BI2_R,BI2_G,BI2_B);
-    buttonFont->TextOut(img,tx,ty,text);
+    out(tx,ty);
     break;
   }
 

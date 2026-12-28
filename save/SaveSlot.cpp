@@ -133,24 +133,36 @@ bool SaveSlot::load_info(const char *directory)
    buf[17] = '\0';
   }
 
+ // plan 136: the labels in the translation's language, the name and the file's name as they are
+ Game *game = Game::get_game();
+ const std::string day = game->lang_menu("Day:");
+ bool lang = day != "Day:";
+ for(const char *c = buf; *c; c++) // (a name with a letter of the game's own beyond ASCII: the English line)
+   if((uint8)*c >= 0x80)
+     lang = false;
+ const std::string name_line = std::string(buf) + " " + day;
  strcat(buf, " Day:");
 
- widget = (GUI_Widget *) new GUI_Text(MAPWINDOW_THUMBNAIL_SIZE + 2, 20, 200, 200, 200, buf, gui->get_font()); //evil const cast lets remove this
+ widget = (GUI_Widget *) new GUI_Text(MAPWINDOW_THUMBNAIL_SIZE + 2, 20, 200, 200, 200, lang ? name_line.c_str() : buf, gui->get_font(), 0, lang); //evil const cast lets remove this
  AddWidget(widget);
 
  sprintf(buf, "Lvl:%d %3d/%3d/%3d  XP:%d", header->level, header->str, header->dex, header->intelligence, header->exp);
+ std::string stats = buf;
+ stats.replace(stats.find("XP:"), 3, game->lang_menu("XP:"));
+ stats.replace(0, 4, game->lang_menu("Lvl:"));
  
- widget = (GUI_Widget *) new GUI_Text(MAPWINDOW_THUMBNAIL_SIZE + 2, 29, 200, 200, 200, buf, gui->get_font()); //evil const cast lets remove this
+ widget = (GUI_Widget *) new GUI_Text(MAPWINDOW_THUMBNAIL_SIZE + 2, 29, 200, 200, 200, stats.c_str(), gui->get_font(), 0, stats != buf); //evil const cast lets remove this
  AddWidget(widget);
 
 
- sprintf(buf, "%s (%d save", (char *)filename.c_str(), header->num_saves);
- if(header->num_saves > 1)
-   strcat(buf, "s");
- 
- strcat(buf, ")");
- 
- widget = (GUI_Widget *) new GUI_Text(MAPWINDOW_THUMBNAIL_SIZE + 2, 38, 200, 200, 200, buf, gui->get_font());
+ // (plan 136: no fixed buffer, a file can have a long name)
+ const std::string word = header->num_saves > 1 ? "saves" : "save", saves_word = game->lang_menu(word);
+ lang = saves_word != word;
+ for(size_t c = 0; c < filename.length(); c++)
+   if((uint8)filename[c] >= 0x80)
+     lang = false;
+ const std::string saves = std::string(filename) + " (" + std::to_string(header->num_saves) + " " + (lang ? saves_word : word) + ")";
+ widget = (GUI_Widget *) new GUI_Text(MAPWINDOW_THUMBNAIL_SIZE + 2, 38, 200, 200, 200, saves.c_str(), gui->get_font(), 0, lang);
  AddWidget(widget);
 
  delete savegame;

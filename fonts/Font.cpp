@@ -92,6 +92,17 @@ uint16 Font::drawUtf8(Screen *screen, const std::string &str, uint16 x, uint16 y
  const LangFont *lang_font = Game::get_game()->get_font_manager()->get_lang_font();
  uint16 len = 0;
  uint32 cp;
+ uint8 edge;
+
+ if(lang_font && get_edge(&color, &edge)) // (all the edges first: a letter's edge does not cover its neighbour's strokes)
+    for(size_t i = 0; i < str.length();)
+      {
+       i += LangText::next(str, i, cp);
+       if(cp >= 0x80 && lang_font->has(cp))
+          lang_font->drawEdge(screen, cp, x + len, y, edge);
+       len += cp >= 0x80 && lang_font->has(cp) ? 8 : getCharWidth(cp < 0x80 ? cp : '?');
+      }
+ len = 0;
 
  for(size_t i = 0; i < str.length();)
    {

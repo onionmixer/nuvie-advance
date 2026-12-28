@@ -23,6 +23,7 @@
 
 #include "nuvieDefs.h"
 
+#include "Game.h"
 #include "GUI_text.h"
 #include "GUI_font.h"
 #include <stdlib.h>
@@ -35,12 +36,13 @@ GUI_Text:: GUI_Text(int x, int y, Uint8 r, Uint8 g, Uint8 b, GUI_Font *gui_font,
  B = b;
  text = NULL;
  max_width = line_length;
+ utf8 = false;
 
  font = gui_font;
 }
 
 
-GUI_Text:: GUI_Text(int x, int y, Uint8 r, Uint8 g, Uint8 b, const char *str, GUI_Font *gui_font, uint16 line_length)
+GUI_Text:: GUI_Text(int x, int y, Uint8 r, Uint8 g, Uint8 b, const char *str, GUI_Font *gui_font, uint16 line_length, bool is_utf8)
  : GUI_Widget(NULL, x, y, 0, 0)
 {
  int w,h;
@@ -53,7 +55,12 @@ GUI_Text:: GUI_Text(int x, int y, Uint8 r, Uint8 g, Uint8 b, const char *str, GU
 
  font = gui_font;
 
- text = (char *)strdup(str);
+ utf8 = is_utf8;
+ const std::string shown = utf8 || max_width ? std::string(str) : Game::get_game()->lang_menu(str);
+ if(shown != str)
+   utf8 = true;
+
+ text = (char *)strdup(shown.c_str());
 
  if(text == NULL)
   {
@@ -62,6 +69,8 @@ GUI_Text:: GUI_Text(int x, int y, Uint8 r, Uint8 g, Uint8 b, const char *str, GU
   }
 
  font->TextExtent(text, &w, &h, max_width);
+ if(utf8)
+   w = font->Utf8Width(text);
 
  area.w = w;
  area.h = h;
@@ -82,7 +91,10 @@ GUI_Text:: Display(bool full_redraw)
 {
  font->SetTransparency(1);
  font->SetColoring(R,G,B);
- font->TextOut(surface,area.x,area.y,text,max_width);
+ if(utf8)
+   font->Utf8Out(surface,area.x,area.y,text);
+ else
+   font->TextOut(surface,area.x,area.y,text,max_width);
 
  DisplayChildren();
 }

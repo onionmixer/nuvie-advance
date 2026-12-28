@@ -73,6 +73,8 @@ bool LangEngine::add(const std::string &key, const std::string &text)
                return true;
     case 'W' : words[english] = text;
                return true;
+    case 'M' : menus[english] = text;
+               return true;
     case 'X' : if(english == "count")
                  count_text = text;
                else if(english == "unit")
@@ -163,6 +165,12 @@ std::string LangEngine::word(const std::string &english) const
 {
  const std::string *w = find(words, english);
  return w ? *w : english;
+}
+
+std::string LangEngine::menu(const std::string &english) const
+{
+ const std::string *m = find(menus, english);
+ return m ? *m : english;
 }
 
 std::string LangEngine::name(const std::string &english) const

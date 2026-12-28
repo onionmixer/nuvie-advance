@@ -6589,6 +6589,23 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"panel-scroll")) { g->get_view_manager()->get_party_view()->u6_raw_scroll((int)luaL_checkinteger(L,2)); return 0; } // plan 113n (test only): ds:07CC
     else if(!strcmp(op,"panel-state")) { lua_pushstring(L,b->panel_state(lua_toboolean(L,2)).c_str()); return 1; } // plan 113n (test only, read-only)
     else if(!strcmp(op,"ebbe-dec")) { lua_pushboolean(L,b->ebbe_dec((int)luaL_checkinteger(L,2))); return 1; } // plan 115a (test only): a cast's 0x21827
+    else if(!strcmp(op,"gui-menu")) { g->get_event()->gameMenuDialog(); lua_pushboolean(L,g->get_gui()->get_locked_widget()!=NULL); return 1; } // plan 136 f (test only)
+    else if(!strcmp(op,"gui-quit")) { g->get_event()->quitDialog(); lua_pushboolean(L,g->get_gui()->get_locked_widget()!=NULL); return 1; } // plan 136 f (test only)
+    else if(!strcmp(op,"gui-mouse")) { // plan 136 f (test only): a press ([4] true) or release of the left button for the open dialog; its answer (-1: no dialog)
+        GUI_Widget *w=g->get_gui()->get_locked_widget(); if(!w) { lua_pushinteger(L,-1); return 1; }
+        SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=lua_toboolean(L,4)?SDL_MOUSEBUTTONDOWN:SDL_MOUSEBUTTONUP; ev.button.button=SDL_BUTTON_LEFT;
+        ev.button.x=luaL_checkinteger(L,2)+g->get_game_x_offset(); ev.button.y=luaL_checkinteger(L,3)+g->get_game_y_offset(); lua_pushinteger(L,(int)w->HandleEvent(&ev)); return 1; }
+    else if(!strcmp(op,"gui-notice")) { new TextEffect(luaL_checkstring(L,2)); g->get_map_window()->get_anim_manager()->update(); return 0; } // plan 136 f (test only)
+    else if(!strcmp(op,"gui-newbar")) { // plan 136 f (test only): the command bar of the new style with a chosen command
+        if(!g->get_new_command_bar()) g->init_new_command_bar();
+        CommandBar *bar=g->get_new_command_bar(); if(!bar) { lua_pushboolean(L,0); return 1; }
+        bar->Show(); SDL_Keysym k; memset(&k,0,sizeof(k)); k.sym=SDLK_RIGHT; k.scancode=SDL_GetScancodeFromKey(SDLK_RIGHT); for(int i=luaL_optinteger(L,2,0); i>0; i--) ((GUI_Widget *)bar)->KeyDown(k);
+        lua_pushboolean(L,1); return 1; }
+    else if(!strcmp(op,"gui-shot")) { // plan 136 f (test only): a full frame, 320 x 200, five bits of each colour
+        g->get_gui()->force_full_redraw(); g->get_gui()->Display(); SDL_Surface *sf=g->get_screen()->get_sdl_surface(); std::string s; char e[5];
+        for(int y=0;y<200;y++) for(int x=0;x<320;x++) { const int bpp=sf->format->BytesPerPixel; const Uint8 *q=(const Uint8 *)sf->pixels+(y+g->get_game_y_offset())*sf->pitch+(x+g->get_game_x_offset())*bpp;
+            Uint32 v=0; memcpy(&v,q,bpp); Uint8 r,gg,bb; SDL_GetRGB(v,sf->format,&r,&gg,&bb); snprintf(e,sizeof(e),"%04x",(r>>3)<<10|(gg>>3)<<5|bb>>3); s+=e; }
+        lua_pushstring(L,s.c_str()); return 1; }
     else if(!strcmp(op,"screen-index")) { // plan 115a (test only): the screen's palette indices, 320 x 200; [2] true: a frame first
         if(lua_toboolean(L,2)) g->get_gui()->Display();
         std::string s; char e[4]; Screen *sc=g->get_screen(); for(int y=0;y<200;y++) for(int x=0;x<320;x++) { snprintf(e,sizeof(e),"%02x",sc->u6_index_at((uint16)(x+g->get_game_x_offset()),(uint16)(y+g->get_game_y_offset()))&0xFF); s+=e; }

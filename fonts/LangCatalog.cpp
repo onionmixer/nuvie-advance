@@ -137,7 +137,7 @@ bool LangCatalog::add(const std::string &key, const std::string &text)
  unsigned int script, at, crc;
  char more;
 
- if(texts_of_engine && key.length() > 2 && key[1] == ' ' && strchr("EPDOWNX", key[0]))
+ if(texts_of_engine && key.length() > 2 && key[1] == ' ' && strchr("EPDOWNXM", key[0]))
    return texts_of_engine->add(key, text);
  if(key.compare(0, 2, "V ") == 0)
    {

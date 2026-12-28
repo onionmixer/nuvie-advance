@@ -73,7 +73,7 @@ public:
 
     void drawTile(Tile *tile, uint16 x, uint16 y);
     void drawTileAtWorldCoords(Tile *tile, uint16 wx, uint16 wy, uint16 add_x = 0, uint16 add_y = 0);
-    void drawText(Font *font, const char *text, uint16 x, uint16 y);
+    void drawText(Font *font, const char *text, uint16 x, uint16 y, bool utf8 = false);
 };
 
 
@@ -412,9 +412,10 @@ class TextAnim : public TimedAnim
     std::string text;
     Font *font;
     uint32 duration;
+    bool utf8; // plan 136: a translation
 
 public:
-    TextAnim(std::string text, MapCoord loc, uint32 dur);
+    TextAnim(std::string text, MapCoord loc, uint32 dur, bool is_utf8 = false);
     ~TextAnim();
     uint16 callback(uint16 msg, CallBack *caller, void *msg_data);
     void start()                    { start_timer(duration); }

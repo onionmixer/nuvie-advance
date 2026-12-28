@@ -4,6 +4,10 @@
 #include <misc/U6misc.h>
 #include <misc/SDLUtils.h>
 
+#include "Game.h"
+#include "FontManager.h"
+#include "LangFont.h"
+#include "LangText.h"
 #include "GUI_font.h"
 #include "GUI_loadimage.h"
 
@@ -174,6 +178,53 @@ void GUI_Font:: TextExtent(const char *text, int *w, int *h, int line_wrap)
  else
 	 *h=charh-1;
  return;
+}
+
+void GUI_Font::Utf8Out(SDL_Surface* context, int x, int y, const std::string &text)
+{
+  const LangFont *lang_font = Game::get_game()->get_font_manager()->get_lang_font();
+  for(size_t i = 0; i < text.length();)
+  {
+    uint32 cp;
+    i += LangText::next(text, i, cp);
+    const uint8 *glyph = cp >= 0x80 && lang_font ? lang_font->glyph(cp) : NULL;
+    if(glyph == NULL)
+    {
+      const char ch[2] = { cp < 0x80 ? (char)cp : '?', 0 };
+      TextOut(context, x, y, ch);
+      x += w_data ? w_data[(Uint8)ch[0]] : charw;
+      continue;
+    }
+    SDL_Surface *cell = SDL_CreateRGBSurface(0, 8, 8, 8, 0, 0, 0, 0);
+    if(cell == NULL)
+      return;
+    SDL_SetColors(cell, fontStore->format->palette->colors, 0, 3); // (the colours and the drawing style of the letters)
+    if(transparent)
+      SDL_SetColorKey(cell, SDL_TRUE, 0);
+    for(int r = 0; r < 8; r++)
+      for(int c = 0; c < 8; c++)
+        ((Uint8 *)cell->pixels)[r * cell->pitch + c] = glyph[r] >> (7 - c) & 1;
+    SDL_Rect dst = { (Sint16)x, (Sint16)y, 8, 8 };
+    SDL_BlitSurface(cell, NULL, context, &dst);
+    SDL_FreeSurface(cell);
+    x += 8;
+  }
+}
+
+int GUI_Font::Utf8Width(const std::string &text)
+{
+  const LangFont *lang_font = Game::get_game()->get_font_manager()->get_lang_font();
+  int w = 0;
+  for(size_t i = 0; i < text.length();)
+  {
+    uint32 cp;
+    i += LangText::next(text, i, cp);
+    if(cp >= 0x80 && lang_font && lang_font->has(cp))
+      w += 8;
+    else
+      w += w_data ? w_data[cp < 0x80 ? cp : '?'] : charw;
+  }
+  return w;
 }
 
 uint16 GUI_Font::get_center(const char *text, uint16 width)
