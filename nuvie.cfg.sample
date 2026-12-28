@@ -95,6 +95,7 @@
 
  <ultima6>
   <language>en</language>
+  <language_font>font16.dat</language_font>
   <gamedir>./ultima6</gamedir>
   <townsdir>./fmtowns_u6</townsdir>
   <sounddir>./u6_sounds</sounddir>

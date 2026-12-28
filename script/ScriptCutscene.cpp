@@ -1873,20 +1873,12 @@ ScriptCutscene::ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm) : G
 	lang_font = NULL;
 	if(game_type == NUVIE_GAME_U6 && (lang = LangCatalog::create_scenes(config)) != NULL)
 	{
-		std::string dir;
-		LangCatalog::directory(config, dir);
-		build_path(dir, "font8.dat", path);
-		lang_font = new LangFont();
-		if(!lang_font->load(path))
+		lang_font = LangFont::create(config, screen);
+		if(!lang_font)
 		{
-			DEBUG(0,LEVEL_ERROR,"no font for the language: %s\n", path.c_str());
-			delete lang_font;
 			delete lang;
-			lang_font = NULL;
 			lang = NULL;
 		}
-		else
-			screen->use_large_letters(dir); // plan 138
 	}
 	//FIXME load other fonts for MD / SE if needed here.
 	if(game_type == NUVIE_GAME_SE)

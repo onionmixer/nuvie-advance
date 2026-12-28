@@ -1490,28 +1490,27 @@ uint16 Screen::get_bpp()
 
 /* Plan 138: 16 x 16 letters over the 8 x 8 ones the screen has (LangLetters.h). Only where the window is at least twice as large and
  * SDL enlarges the screen point by point: the other scalers mix a letter's strokes into the pixels around it. */
-void Screen::use_large_letters(const std::string &dir)
+bool Screen::use_large_letters(LangFont *font)
 {
 #if SDL_VERSION_ATLEAST(2, 0, 0)
- bool wanted = true;
- std::string filename;
- config->value("config/video/large_letters", wanted, true);
- build_path(dir, "font16.dat", filename);
- if(large_letters || !wanted || !file_exists(filename.c_str()) || scaler || window_scale_w < 2 || window_scale_h < 2 || (surface->bits_per_pixel != 16 && surface->bits_per_pixel != 32))
-   return;
-
- large_font = new LangFont();
- if(large_font->load(filename, 16))
-   sdlLetters = SDL_CreateTexture(sdlRenderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, width * 2, height * 2);
- if(sdlLetters == NULL)
-   {
-    delete large_font;
-    large_font = NULL;
-    return;
+ if(large_letters)
+   { // (the opening has asked before the game does)
+    if(font != large_font)
+      delete font;
+    return true;
    }
+ if(scaler || window_scale_w < 2 || window_scale_h < 2 || (surface->bits_per_pixel != 16 && surface->bits_per_pixel != 32))
+   return false;
+ sdlLetters = SDL_CreateTexture(sdlRenderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, width * 2, height * 2);
+ if(sdlLetters == NULL)
+   return false;
  SDL_SetTextureBlendMode(sdlLetters, SDL_BLENDMODE_BLEND);
  letters_picture.resize((size_t)width * height * 4);
+ large_font = font;
  large_letters = new LangLetters();
+ return true;
+#else
+ return false;
 #endif
 }
 

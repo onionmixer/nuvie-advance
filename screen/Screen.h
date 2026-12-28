@@ -38,6 +38,8 @@
 
 class Configuration;
 
+class LangFont;
+class LangLetters;
 class Screen
 {
  Configuration *config;
@@ -50,8 +52,8 @@ class Screen
  float window_scale_w = 1.0, window_scale_h = 1.0;
 #endif
  // plan 138: the 16 x 16 letters of the language (none: English, a small window, another scaler than Point)
- class LangFont *large_font;
- class LangLetters *large_letters;
+ LangFont *large_font;
+ LangLetters *large_letters;
  SDL_Rect pointer_area;                                 // the mouse pointer on the screen now (w 0: none)
  const unsigned char *pointer_shape, *pointer_under;
 #if SDL_VERSION_ATLEAST(2, 0, 0)
@@ -145,7 +147,7 @@ class Screen
    uint8 get_ambient() { return shading_ambient; }
    void set_ambient( uint8 ambient ) { shading_ambient = ambient; }
 
-   void use_large_letters(const std::string &dir); // plan 138: the language's folder; nothing if there are any already
+   bool use_large_letters(LangFont *font); // plan 138: 16 x 16, it belongs to the screen then; false: they cannot be shown here
    void lang_letter_before(uint16 x, uint16 y, const uint32 *known = NULL);
    bool lang_letter_pixels(uint16 x, uint16 y, uint32 *out); // the 64 there; false: past an edge
    void lang_letter_after(uint32 cp, const uint8 *small, uint16 x, uint16 y, bool edged = false, bool strict = false);

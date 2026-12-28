@@ -434,6 +434,8 @@ void Nuvie::SharedDefaultConfigValues()
 	std::string game_str[] = { "config/ultima6/", "config/martian/", "config/savage/" };
 	for(int i=0; i < 3; i++) {
 		config->set(game_str[i] + "language", "en");
+		if(i == 0) // U6
+			config->set(game_str[i] + "language_font", "font16.dat");
 		config->set(game_str[i] + "music", "native");
 		config->set(game_str[i] + "sfx", "native");
 		if(i == 0) // U6

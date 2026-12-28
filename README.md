@@ -37,6 +37,7 @@ Copy `nuvie.cfg.sample` to `~/.nuvierc` and set these in it (`config/ultima6/lan
 | `config/datadir` | the `data` folder of this repository |
 | `config/ultima6/gamedir` | the folder with the original game's files |
 | `config/ultima6/language` | `en`, or `ko` for Korean |
+| `config/ultima6/language_font` | the font of that language, a file in `data/lang/<language>`: `font16.dat` (16 x 16, also when not set) or `font8.dat` (8 x 8). 16 x 16 needs `scale_factor` 2 or more and the `Point` scaler |
 | `config/input/input_method_toggle` | the key that switches between English letters and the language's own; Shift+Space when not set |
 
 ```
@@ -66,6 +67,9 @@ Ultima VI를 원본에 더 가깝게, 그리고 한국어로 즐길 수 있게 �
    * `<ultima6>` 안의 `<gamedir>`: 원본 게임 파일이 있는 폴더
    * `<ultima6>` 안의 `<language>`: `ko`
 3. `build/nuvie u6`로 시작합니다.
+
+한글 글꼴은 `<ultima6>` 안의 `<language_font>`로 고릅니다: `font16.dat`(16×16, 기본) 또는 `font8.dat`(8×8). 16×16은 `scale_factor`가 2 이상이고
+`scale_method`가 `Point`일 때 나옵니다.
 
 한/영 전환은 Shift+Space입니다. 설정의 `config/input/input_method_toggle`로 바꿀 수 있습니다.
 

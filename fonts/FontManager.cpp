@@ -123,26 +123,10 @@ bool FontManager::initU6()
  return true;
 }
 
-/* Plan 133: config/<game>/language names the directory data/lang/<language>; its font8.dat has the characters u6.ch lacks. */
+/* Plan 133: config/<game>/language names the directory data/lang/<language>; its font has the characters u6.ch lacks. */
 void FontManager::initLangFont()
 {
- std::string dir, path;
-
- if(!LangCatalog::directory(config, dir))
-   return;
- build_path(dir, "font8.dat", path);
-
- lang_font = new LangFont();
- if(!lang_font->load(path))
-   {
-    DEBUG(0,LEVEL_ERROR,"no font for the language: %s\n", path.c_str());
-    delete lang_font;
-    lang_font = NULL;
-    return;
-   }
-
- // plan 138: font16.dat, the same characters 16 x 16, for a window at least twice as large
- Game::get_game()->get_screen()->use_large_letters(dir);
+ lang_font = LangFont::create(config, Game::get_game()->get_screen());
 }
 
 bool FontManager::initWOU(std::string filename)

@@ -20,6 +20,7 @@
 
 class Screen;
 
+class Configuration;
 class LangFont
 {
  std::vector<uint32> code_points; // ascending
@@ -29,7 +30,14 @@ class LangFont
  public:
 
  LangFont(): bytes(8) { }
- bool load(const std::string &filename, uint8 cell = 8); // cell: 8 or 16, the size the file must have
+ // plan 139: the font chosen in the configuration (config/<game>/language_font, a file in the language's folder, "font16.dat" if not
+ // set). One of 8 x 8 is all there is then. One of 16 x 16 is given to the screen, which shows it for every letter; the 8 x 8 one
+ // returned only places them. NULL: English, or no font
+ static LangFont *create(Configuration *config, Screen *screen);
+
+ bool load(const std::string &filename);
+ uint8 size() const { return bytes == 32 ? 16 : 8; }
+ bool covers(const LangFont &other) const; // has all its characters
  bool has(uint32 cp) const { return find(cp) >= 0; }
  const uint8 *glyph(uint32 cp) const { const int n = find(cp); return n < 0 ? NULL : &glyphs[n * bytes]; } // its rows, 0x80 = left (NULL: none)
  bool drawChar(Screen *screen, uint32 cp, uint16 x, uint16 y, uint8 color, bool edged = false) const; // false: no such glyph; edged: after drawEdge
