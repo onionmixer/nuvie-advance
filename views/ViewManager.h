@@ -355,7 +355,7 @@ class ViewManager
  void open_mapeditor_view();
  void open_portrait_gump(Actor *a);
  void open_sign_gump(const char *sign_text, uint16 length);
- void open_scroll_gump(const char *text, uint16 length);
+ void open_scroll_gump(const char *text, uint16 length, const std::string *lang_text = NULL);
  void close_gump(DraggableView *gump);
  void close_all_gumps();
  void u6_close_container_of(Obj *obj); // plan 112o

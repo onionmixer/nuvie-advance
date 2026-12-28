@@ -196,6 +196,7 @@ protected:
  } lang_text;
  LangState lang_window_state();
  bool lang_engine_text(const std::string &s, Font *f, uint8 color, bool zero_width_at);
+ bool lang_plain = false;              // plan 137: display_english
  bool lang_take_back();
  void lang_text_end();
  void utf8_draw(const std::string &s);
@@ -317,6 +318,7 @@ private:
  void display_string(std::string s, uint8 color, bool include_on_map_window);
  bool utf8_ready(); // plan 134: translated text can be shown now (else the caller prints the English one)
  bool display_utf8(const std::string &text, const char *english = NULL); // plan 133: translated text (english: what it stands for, for the test log); false: not shown
+ void display_english(const std::string &s); // plan 137: s as it is, not taken for one of the engine's sentences
  std::string lang_count(bool from_here); // plan 136 (test only)
  void display_fmt_string(const char *format, ...);
  void message(const char *string) { display_string(string); display_prompt(); }

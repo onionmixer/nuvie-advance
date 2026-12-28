@@ -6639,6 +6639,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"scroll-count")) { lua_pushstring(L,g->get_scroll()->lang_count(lua_toboolean(L,2)).c_str()); return 1; } // plan 136 (test only): what the window counts since the last call with true
     else if(!strcmp(op,"scroll-mark")) { static MsgScroll::U6Mark mark; if(lua_toboolean(L,2)) lua_pushboolean(L,g->get_scroll()->u6_erase_to(mark)); else { mark = g->get_scroll()->u6_mark(); lua_pushboolean(L,1); } return 1; } // plan 136 (test only): a mark taken; [2] true: back to it
     else if(!strcmp(op,"scroll-autobreak")) { g->get_scroll()->set_autobreak(lua_toboolean(L,2)); return 0; } // plan 136 (test only)
+    else if(!strcmp(op,"read-text")) { // plan 137 (test only): the text n, of a thing of the type given (then in the gumps)
+      Obj thing; const int type = luaL_optint(L,3,0); thing.obj_n = type; if(!lua_isnoneornil(L,4)) g->get_player()->set_gargish_flag(lua_toboolean(L,4)); if(type) g->set_using_text_gumps(true);
+      lua_pushboolean(L,((U6UseCode *)g->get_usecode())->u6_read_text(luaL_checkint(L,2),type ? &thing : NULL)); return 1; }
     else if(!strcmp(op,"utf8-text")) { lua_pushboolean(L,g->get_scroll()->display_utf8(luaL_checkstring(L,2))); return 1; } // plan 133 (test only)
     else if(!strcmp(op,"utf8-remove")) { g->get_scroll()->remove_char(); return 0; } // plan 133 (test only): the window's last character
     else if(!strcmp(op,"utf8-width")) { MsgText t(luaL_checkstring(L,2),g->get_font_manager()->get_font(0)); t.utf8=true; lua_pushinteger(L,t.getDisplayWidth()); lua_pushinteger(L,t.length()); return 2; } // plan 133 (test only)

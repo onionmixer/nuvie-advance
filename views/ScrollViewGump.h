@@ -40,7 +40,7 @@ public:
  ScrollViewGump(Configuration *cfg);
  ~ScrollViewGump();
 
- bool init(Screen *tmp_screen, void *view_manager, Font *f, Party *p, TileManager *tm, ObjManager *om, std::string text_string);
+ bool init(Screen *tmp_screen, void *view_manager, Font *f, Party *p, TileManager *tm, ObjManager *om, std::string text_string, const std::string *lang_text = NULL);
 
  void Display(bool full_redraw);
 

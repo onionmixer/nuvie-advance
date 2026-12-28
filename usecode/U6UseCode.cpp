@@ -42,6 +42,7 @@
 #include "Map.h"
 #include "GameClock.h"
 #include "Book.h"
+#include "LangCatalog.h"
 #include "Event.h"
 #include "MapWindow.h"
 #include "TimedEvent.h"
@@ -4580,6 +4581,20 @@ bool U6UseCode::pass_quest_barrier(Obj *obj, UseCodeEvent ev)
 }
 
 
+/* [U6 orig] plan 137: 0x17A13 / 0x17A68 - '&' prints nothing and turns ds:04A3 over; while it is set and the word ds:2CA8 (Gargish learned) is 0,
+ * no character is printed or acted on: what stands between two '&' is the meaning of the Gargish in front of it */
+static std::string u6_meaning_known(const std::string &s, bool learned)
+{
+    std::string shown;
+    bool hidden = false;
+    for(size_t i = 0; i < s.length(); i++)
+        if(s[i] == '&')
+            hidden = !hidden;
+        else if(!hidden || learned)
+            shown += s[i];
+    return shown;
+}
+
 /* [U6 orig] 0x2FE1F: the text `quality' of book.dat read from `obj' (NULL: a record without an object of nuvie's); true when it went to the scroll */
 bool U6UseCode::u6_read_text(int quality, Obj *obj)
 {
@@ -4604,6 +4619,10 @@ bool U6UseCode::u6_read_text(int quality, Obj *obj)
     if((data = game->get_book()->get_book_data(quality - 1)))
     {
              if(!printed.empty()) { char *with = strdup(printed.c_str()); if(with) { free(data); data = with; } } // (its end can be overwritten: on into the next book)
+             std::string text; // plan 137: the text in the language of the configuration (never for one the original's bugs changed: other bytes)
+             const bool lang = game->get_lang_catalog() && !U6DrvBlock::on() && game->get_lang_catalog()->book(quality, data, text);
+             const std::string english = u6_meaning_known(data, player->get_gargish_flag() != 0);
+             text = u6_meaning_known(text, player->get_gargish_flag() != 0);
              bool using_gump = obj && game->is_using_text_gumps();
              if(using_gump)
              {
@@ -4617,15 +4636,15 @@ bool U6UseCode::u6_read_text(int quality, Obj *obj)
                      case OBJ_U6_BALLOON_PLANS:
                      case OBJ_U6_BOOK_OF_CIRCLES:
                      case OBJ_U6_CODEX:
-                         game->get_view_manager()->open_scroll_gump(data,strlen(data));
+                         game->get_view_manager()->open_scroll_gump(english.c_str(),english.length(),lang ? &text : NULL);
                          break;
                      case OBJ_U6_SIGN:
-                         if(strlen(data) > 20) // FIXME sign text needs to fit on multiple lines
+                         if(english.length() > 20 || (lang && !game->is_new_style())) // (plan 137: the sign's own font has English letters only) FIXME sign text needs to fit on multiple lines
                          {
                              using_gump = false;
                              break;
                          }
-                         game->get_view_manager()->open_sign_gump(data,strlen(data)); break;
+                         game->get_view_manager()->open_sign_gump(english.c_str(),english.length()); break;
                      case OBJ_U6_SIGN_ARROW:
 
                      default:
@@ -4635,7 +4654,8 @@ bool U6UseCode::u6_read_text(int quality, Obj *obj)
              if(!using_gump)
              {
             	 scroll->set_autobreak(true);
-            	 scroll->display_string(data,strlen(data)); //normal font
+            	 if(!lang || game->is_new_style() || !scroll->display_utf8(text, english.c_str()))
+            	   scroll->display_english(english); //normal font
              }
              scrolled = !using_gump;
              free(data);

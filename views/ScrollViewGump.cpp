@@ -42,7 +42,7 @@ ScrollViewGump::~ScrollViewGump()
 
 }
 
-bool ScrollViewGump::init(Screen *tmp_screen, void *view_manager, Font *f, Party *p, TileManager *tm, ObjManager *om, std::string text_string)
+bool ScrollViewGump::init(Screen *tmp_screen, void *view_manager, Font *f, Party *p, TileManager *tm, ObjManager *om, std::string text_string, const std::string *lang_text)
 {
 	uint16 x_off = Game::get_game()->get_game_x_offset();
 	uint16 y_off = Game::get_game()->get_game_y_offset();
@@ -72,7 +72,10 @@ bool ScrollViewGump::init(Screen *tmp_screen, void *view_manager, Font *f, Party
   scroll_widget = new ScrollWidgetGump(config, tmp_screen);
   scroll_widget->init(config, Game::get_game()->get_font_manager()->get_conv_font());
 
-  scroll_widget->display_string(text_string);
+  if(lang_text) // plan 137
+	  scroll_widget->display_translated(*lang_text, text_string);
+  else
+	  scroll_widget->display_string(text_string);
 
   AddWidget(scroll_widget);
 

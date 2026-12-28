@@ -109,6 +109,13 @@ bool ScrollWidgetGump::parse_token(MsgText *token)
 	return MsgScroll::parse_token(token);
 }
 
+void ScrollWidgetGump::display_translated(const std::string &text, const std::string &english)
+{
+  if(!display_utf8(text))
+    MsgScroll::display_string(english);
+  update_arrows();
+}
+
 void ScrollWidgetGump::display_string(std::string s)
 {
   MsgScroll::display_string(s);
@@ -153,6 +160,9 @@ void ScrollWidgetGump::Display(bool full_redraw)
 			{
 				token = *iter1;
 
+				if(token->utf8)
+					total_length += token->font->drawUtf8(screen, token->s, area.x + 4 + 4 + total_length, y + 4, token->color);
+				else
 				total_length += token->font->drawString(screen, token->s.c_str(), area.x + 4 + 4 + total_length, y + 4, font_color, font_highlight); //FIX for hardcoded font height
 			}
 			y+=10;

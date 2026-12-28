@@ -92,11 +92,24 @@ LangCatalog *LangCatalog::create(Configuration *config)
        catalog->texts_of_engine = new LangEngine(*catalog);
        catalog->load(path);
       }
+    catalog->load_other(dir, "book.txt", "U6_LANG_BOOK"); // plan 137
     return catalog;
    }
  DEBUG(0,LEVEL_ERROR,"no texts for the language: %s\n", path.c_str());
  delete catalog;
  return NULL;
+}
+
+void LangCatalog::load_other(const std::string &dir, const char *file, const char *variable)
+{
+ std::string path;
+ const char *other = getenv(variable); // (test only: another file)
+
+ build_path(dir, file, path);
+ if(other)
+   path = other;
+ if(std::ifstream(path.c_str()).good())
+   load(path);
 }
 
 bool LangCatalog::load(const std::string &filename)
@@ -162,6 +175,13 @@ bool LangCatalog::add(const std::string &key, const std::string &text)
     t.text = text;
     return true;
    }
+ if(sscanf(key.c_str(), "B %u %x%c", &at, &crc, &more) == 2)
+   {
+    Text &t = books[at];
+    t.crc = crc;
+    t.text = text;
+    return true;
+   }
  if(sscanf(key.c_str(), "S %u%c", &script, &more) == 1 && script < 10)
    {
     for(const char *p = text.c_str(); *p;)
@@ -192,6 +212,32 @@ const std::string *LangCatalog::converse(uint32 script, uint32 at, const std::st
 {
  std::map<std::pair<uint32, uint32>, Text>::const_iterator t = texts.find(std::make_pair(script, at));
  return t != texts.end() && t->second.crc == crc32(english) ? &t->second.text : NULL;
+}
+
+bool LangCatalog::book(uint32 n, const std::string &english, std::string &out) const
+{
+ std::map<uint32, Text>::const_iterator t = books.find(n);
+ if(t == books.end() || t->second.crc != crc32(english))
+   return false;
+ out = plain(t->second.text);
+ return true;
+}
+
+std::string LangCatalog::plain(const std::string &text) const
+{
+ std::string out;
+ for(size_t i = 0; i < text.length(); i++)
+   {
+    const char n = i + 1 < text.length() ? text[i + 1] : '\0';
+    if(text[i] != '\\' || !n)
+      out += text[i];
+    else if(!choice(text, i, LangText::last(out), out))
+      {
+       out += n == 'n' ? '\n' : n == 'h' ? LangText::MARK_ON : n == 'e' ? LangText::MARK_OFF : n;
+       i++;
+      }
+   }
+ return out;
 }
 
 const std::string &LangCatalog::value(const std::string &english) const

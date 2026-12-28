@@ -80,6 +80,7 @@ class ScrollWidgetGump: public MsgScroll
 
  void display_prompt() {}
  void display_string(std::string s);
+ void display_translated(const std::string &text, const std::string &english); // plan 137: text is UTF-8
 
  void set_font(uint8 font_type);
  bool is_garg_font();

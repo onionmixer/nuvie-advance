@@ -574,6 +574,13 @@ bool MsgScroll::display_utf8(const std::string &text, const char *english)
  return true;
 }
 
+void MsgScroll::display_english(const std::string &s)
+{
+ lang_plain = true;
+ display_string(s, font, font_color, true, true); // ([U6 orig] 0x17A84: '@' takes no column)
+ lang_plain = false;
+}
+
 void MsgScroll::utf8_draw(const std::string &s)
 {
  bool on = false;
@@ -709,7 +716,7 @@ bool MsgScroll::lang_engine_text(const std::string &s, Font *f, uint8 color, boo
 
  if(engine == NULL)
    return false;
- if(game->is_new_style() || game->get_scroll() != this || f != font || is_garg_font() || color != font_color || zero_width_at || prompt_text
+ if(lang_plain || game->is_new_style() || game->get_scroll() != this || f != font || is_garg_font() || color != font_color || zero_width_at || prompt_text
     || U6DrvBlock::on() || !utf8_ready() || s.find_first_of("\t<>*@") != std::string::npos)
    {
     lang_text_end();
