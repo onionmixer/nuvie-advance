@@ -1,3 +1,52 @@
+# nuvie-advance
+
+A fork of [Nuvie](https://github.com/nuvie/nuvie) (branched from its last `master`, `759cc0c3`) for **Ultima VI**.
+
+* **Closer to the original.** The behaviour of the DOS version of Ultima VI was studied in the original program, and Nuvie's
+  was changed to match it, the original's own bugs included. Martian Dreams and Savage Empire are not part of this work.
+* **Other languages.** The game's texts can be shown in, and the conversations typed in, another language. Korean is included,
+  with its own input method; the desktop's one is not needed.
+
+You need the data files of the original game. They are not part of this repository.
+
+## Building (Linux)
+
+CMake, a C++11 compiler and the SDL2 development files are needed.
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+## Running
+
+Copy `nuvie.cfg.sample` to `~/.nuvierc` (or to `nuvie.cfg` in the folder you start from) and set:
+
+| Key | Value |
+|---|---|
+| `config/datadir` | the `data` folder of this repository |
+| `config/ultima6/gamedir` | the folder with the original game's files |
+| `config/ultima6/language` | `en`, or `ko` for Korean |
+| `config/input/input_method_toggle` | the key that switches between English and the language's letters (Shift+Space when not set) |
+
+Then start `build/nuvie u6`.
+
+## 한국어
+
+Ultima VI를 한국어로 즐길 수 있게 만든 Nuvie 포크입니다. 원본 게임의 데이터 파일이 따로 필요합니다. 위와 같이 빌드한 뒤 설정 파일에서
+`config/ultima6/language`를 `ko`로 바꾸면 대화, 책, 주문, 메뉴, 시작과 끝 장면이 한국어로 나옵니다. 대화의 한글 입력은 게임에 들어 있는
+입력기를 쓰며 한/영 전환은 Shift+Space입니다.
+
+## Licences
+
+Nuvie and the changes here: GNU General Public License, version 2 or later (`COPYING`). The Korean font is made from
+[Galmuri](https://github.com/quiple/galmuri), SIL Open Font License 1.1 (`data/lang/ko/LICENSE.txt`).
+[libhangul](https://github.com/libhangul/libhangul), LGPL 2.1 or later (`input/libhangul/COPYING`).
+
+The README of Nuvie follows.
+
+---
+
 # Nuvie - An Engine for Ultima6, Martian Dreams and Savage Empire.
 
 Nuvie has moved to the ScummVM project
